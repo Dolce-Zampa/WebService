@@ -2,6 +2,12 @@
 
 // Definizioni di Dependency Injection per i comandi Symfony Console.
 
+$container->set('sitemap.http', function () { return new \GuzzleHttp\Client(); });
+$container->set(\PS\Webservice\Commands\GenerateSitemap::class, function ($c) {
+    return new \PS\Webservice\Commands\GenerateSitemap(
+        $c->get('sitemap.http'), (string) env('SITEMAP_CRON_URL', '')
+    );
+  
 $container->set(\PS\Webservice\Commands\ReconcileStripeFeesCommand::class, function ($c) {
     return new \PS\Webservice\Commands\ReconcileStripeFeesCommand($c->get(\PS\Webservice\Http\Controller\StripeWebhookController::class));
 });
