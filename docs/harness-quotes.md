@@ -119,3 +119,9 @@ Existing notes, cart metadata/customizations and order-session metadata checks a
 included. No live PrestaShop, Stripe, database migration or browser integration is
 used by these isolated checks. Their fixture sizes and pricing objects are
 synthetic, not commercial defaults.
+
+The module quote controller is invoked in isolated tests with a Product stub
+that exposes the verified `hasAttributes()` method only. This catches unsupported
+method calls before reaching validation or the tariff guard. The method is
+present in the official [PrestaShop 1.7.0.0 Product API](https://github.com/PrestaShop/PrestaShop/blob/1.7.0.0/classes/Product.php#L2093)
+and [8.2.x Product API](https://github.com/PrestaShop/PrestaShop/blob/8.2.x/classes/Product.php#L2780).

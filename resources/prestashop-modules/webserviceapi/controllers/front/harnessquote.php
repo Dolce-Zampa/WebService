@@ -15,7 +15,7 @@ class webserviceapiharnessquoteModuleFrontController extends MlabFactoryApiBaseM
         if (!Validate::isLoadedObject($product) || !$product->active || !$product->available_for_order) {
             throw new MlabFactoryApiException('Product not found.', 404, array('code' => 'harness_product_unavailable'));
         }
-        if ($product->hasCombinations()) {
+        if ((int) $product->hasAttributes() > 0) {
             // The quote contract has no combination identity or combination tariff.
             MlabFactoryHarnessQuote::pricingUnavailable();
         }
