@@ -12,10 +12,38 @@ use PS\Webservice\Service\PS\PrestashopServiceInterface;
 final class CustomerEntityDataTest extends TestCase
 {
     private PrestashopServiceInterface $service;
+    private mixed $previousDatabase;
+    private mixed $previousResolver;
 
     protected function setUp(): void
     {
         $this->service = $this->createMock(PrestashopServiceInterface::class);
+        $this->previousDatabase = (new ReflectionProperty(\Illuminate\Database\Capsule\Manager::class, 'instance'))->getValue();
+        $this->previousResolver = \Illuminate\Database\Eloquent\Model::getConnectionResolver();
+        $database = new \Illuminate\Database\Capsule\Manager();
+        $database->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $database->setAsGlobal();
+        $database->bootEloquent();
+        $schema = $database->schema();
+        $schema->create('state', function ($t) {
+            $t->integer('id_state')->primary(); $t->integer('id_country');
+            $t->string('name'); $t->string('iso_code');
+        });
+        $database->table('state')->insert([
+            ['id_state' => 7, 'id_country' => 44, 'name' => 'London', 'iso_code' => 'LDN'],
+            ['id_state' => 9, 'id_country' => 826, 'name' => 'Oxford', 'iso_code' => 'OXF'],
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        (new ReflectionProperty(\Illuminate\Database\Capsule\Manager::class, 'instance'))->setValue(null, $this->previousDatabase);
+        if ($this->previousResolver !== null) {
+            \Illuminate\Database\Eloquent\Model::setConnectionResolver($this->previousResolver);
+        } else {
+            \Illuminate\Database\Eloquent\Model::unsetConnectionResolver();
+        }
+        parent::tearDown();
     }
 
     public function testCustomerAddressesAndOptionalPasswordUseSourceData(): void
@@ -102,7 +130,7 @@ final class CustomerEntityDataTest extends TestCase
                 $table->string('value');
             });
         }
-        Configuration::query()->updateOrCreate(['name' => 'PS_LANG_DEFAULT'], ['value' => '1']);
+        Configuration::query()->updateOrCreate(['name' => 'PS_LANG_DEFAULT'], ['value' => '6']);
 
         $previousApplication = \Illuminate\Support\Facades\Facade::getFacadeApplication();
         \Illuminate\Support\Facades\Facade::clearResolvedInstances();
@@ -127,7 +155,7 @@ final class CustomerEntityDataTest extends TestCase
                 ],
             ], $this->service)->toArray();
 
-            self::assertSame(1, $order['id_lang']);
+            self::assertSame(6, $order['id_lang']);
         } finally {
             \Illuminate\Support\Facades\Facade::clearResolvedInstances();
             \Illuminate\Support\Facades\Facade::setFacadeApplication($previousApplication);

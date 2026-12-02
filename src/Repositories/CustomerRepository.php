@@ -35,10 +35,10 @@ class CustomerRepository extends PrestashopRepository implements RepositoryInter
 
         $isSeller = $customer->get('is_seller');
         $id_default_group = $isSeller ? 5 : 3; 
-        $idLang = $customer->get('id_lang') ?: $this->db->table('configuration')
+        $idLang = $customer->get('id_lang') ?? $this->db->table('configuration')
             ->where('name', 'PS_LANG_DEFAULT')
             ->value('value');
-        if (!is_numeric($idLang) || (int) $idLang <= 0) {
+        if (filter_var($idLang, FILTER_VALIDATE_INT) === false || (int) $idLang <= 0) {
             throw new RuntimeException('A valid customer language is required');
         }
 
