@@ -12,8 +12,15 @@ I profili e gli ordini conservano i dati della sorgente PrestaShop o del checkou
 
 Un unico indirizzo può coprire entrambi i ruoli. Con più indirizzi senza una selezione univoca, il ruolo resta `null`: il client deve richiedere la scelta dell'utente. Alias e posizione nell'elenco non determinano il ruolo.
 
+## Test delle registrazioni
+
+`Test/RegistrationFlowTest.php` esegue controller, orchestrazione signup e repository reali su SQLite. Cognito, Mailjet e l'invio email sono sostituiti da fake o mock: i test non creano account esterni né inviano messaggi.
+
+Copre registrazione utente e artigiano con lingua esplicita e lingua predefinita, consumo della verifica email, hash della password nel database e assenza di credenziali nella risposta utente. Per l'artigiano verifica anche il collegamento tra manufacturer e supplier con sequenze ID diverse, la risposta contenente il profilo creato, paese/provincia, CAP e telefono. I casi negativi controllano password vuota, email artigiano duplicata e rollback delle tabelle del profilo artigiano quando la provincia non appartiene al paese.
+
 Test mirati senza bootstrap applicativo:
 
 ```sh
 vendor/bin/phpunit --bootstrap Test/bootstrap-unit.php --filter 'Customer|OrderSession|OrderTest|CheckoutSnapshot|CheckoutIdempotency|StripeConnectOrderSession|CouponFlow|CartEntity|ManufacturerRepository' Test
+vendor/bin/phpunit --bootstrap Test/bootstrap-unit.php Test/RegistrationFlowTest.php Test/SellerExistingAccountTest.php Test/GuestAccountRegistrationTest.php Test/ManufacturerRepositoryTest.php
 ```

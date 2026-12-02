@@ -41,7 +41,7 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
                 $this->createOrUpdateManufacturerLang($manufacturer, $manufacture);
                 
                 // 5. Crea o aggiorna il supplier associato
-                $this->saveSupplierWithRelations($manufacture);
+                $this->saveSupplierWithRelations($manufacture, (int) $manufacturer->id_manufacturer);
                 
                 // 6. Restituisce il manufacturer con le relazioni caricate
                 return $manufacturer->load(['details', 'shop', 'lang']);
@@ -69,7 +69,7 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
             ['email' => $manufacture->email],
             [
                 'name' => $manufacture->name,
-                'uuid' => Uuid::uuid4()->toString(),
+                'uuid' => $manufacture->uuid ?? Uuid::uuid4()->toString(),
                 'active' => 0,
                 'link_rewrite' => slugify($manufacture->name),
                 'date_add' => $now,
@@ -98,7 +98,7 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
                 'vat_number' => $manufacture->vat_number,
                 'address' => $manufacture->address,
                 'city' => $manufacture->city,
-                'zip_code' => $manufacture->postcode,
+                'zip_code' => $manufacture->zip_code ?? $manufacture->postcode,
                 'country' => $manufacture->country,
                 'state' => $manufacture->state,
                 'phone_number' => $manufacture->phone_number,
@@ -236,15 +236,15 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
      * @return Supplier
      * @throws \Exception
      */
-    public function saveSupplierWithRelations(ManufactureEntity $manufacturer): Supplier
+    public function saveSupplierWithRelations(ManufactureEntity $manufacturer, ?int $manufacturerId = null): Supplier
     {
         try {
-            return DB::transaction(function () use ($manufacturer) {
+            return DB::transaction(function () use ($manufacturer, $manufacturerId) {
                 $now = Carbon::now();
                 
                 // 1. Salva il supplier principale
                 $supplier = Supplier::updateOrCreate(
-                    ['id_supplier' => $manufacturer->id_manufacturer],
+                    ['id_supplier' => $manufacturerId ?? $manufacturer->id_manufacturer ?? $manufacturer->getId()],
                     [
                         'name' => $manufacturer->name,
                         'active' => 0,
