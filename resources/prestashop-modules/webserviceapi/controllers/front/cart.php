@@ -2,6 +2,7 @@
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
 
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryCartNotes.php';
+require_once dirname(__FILE__) . '/../../classes/MlabFactoryHarnessQuote.php';
 
 class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -28,6 +29,8 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
         if (!is_array($payload['products'])) {
             throw new MlabFactoryApiException('Products must be an array.', 422);
         }
+        (new MlabFactoryHarnessQuote($this->module, (int) $this->context->shop->id))
+            ->assertCartLinesAllowed($payload['products']);
 
         $idCustomer = (int) MlabFactoryApiHelper::getValue($payload, 'id_customer', 0);
         $idGuestProvided = array_key_exists('id_guest', $payload) ? (int) $payload['id_guest'] : 0;

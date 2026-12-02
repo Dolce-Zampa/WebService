@@ -41,6 +41,7 @@ $app->group('/api', function () use ($app) {
     $app->post('/api/product/{id_product}/reviews', PS\Webservice\Http\Controller\ProductController::class . ':addProductReview');
     $app->post('/api/product/customizzation/upload-file', PS\Webservice\Http\Controller\ProductController::class . ':uploadCustomizationFile');
     $app->post('/api/product/configurator/{id_product}', PS\Webservice\Http\Controller\ProductController::class . ':buildConfigurator');
+    $app->post('/api/products/{id_product}/harness-quote', PS\Webservice\Http\Controller\ProductController::class . ':harnessQuote');
     
     /** brands list */
     $app->get('/api/manufacturers', PS\Webservice\Http\Controller\BrandController::class . ':brandList')->addMiddleware(new \PS\Webservice\Http\Middleware\CachingMiddleware('manufacturers'));

@@ -1,5 +1,17 @@
 # MlabFactory API module
 
+## Pettorina su misura: API preparatoria (1.1.5)
+
+Il controller autenticato `harnessquote` valida colore e quattro misure contro
+la configurazione corrente per prodotto/shop. La tariffa DZ-239/DZ-243 non è
+ancora approvata: una richiesta valida risponde `503 harness_pricing_unavailable`
+e non rilascia un prezzo o token acquistabile. Il carrello, il pagamento API e
+la creazione ordine bloccano le pettorine attive senza tariffa verificata;
+la rimozione delle righe esistenti resta consentita.
+
+Distribuire modulo 1.1.5 e API insieme. I dettagli del contratto e il lavoro
+ancora aperto sono in `docs/harness-quotes.md` nel repository WebService.
+
 Modulo PrestaShop realizzato da **MlabFactory / Marco De Felice** per esporre API JSON dedicate a:
 
 - registrazione cliente
