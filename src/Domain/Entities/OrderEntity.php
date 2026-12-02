@@ -63,10 +63,8 @@ class OrderEntity implements ObjectInterface
         if (!is_array($this->data['customer'] ?? null)) {
             throw new \InvalidArgumentException('Order customer is required');
         }
-        $required = !empty($this->data['recovery_attempt'])
-            ? ['id_carrier', 'id_cart', 'current_state', 'date_add']
-            : ['id', 'id_carrier', 'reference', 'id_cart', 'current_state', 'date_add', 'total_paid_tax_incl', 'total_paid_tax_excl'];
-        foreach ($required as $field) {
+        // Checkout drafts have no persisted order identity, dates or paid totals yet.
+        foreach (['id_carrier', 'id_cart'] as $field) {
             if (!array_key_exists($field, $this->data) || $this->data[$field] === null) {
                 throw new \InvalidArgumentException("Order {$field} is required");
             }
@@ -97,8 +95,8 @@ class OrderEntity implements ObjectInterface
 			'id_cart' => $this->data['id_cart'],
 			'payment_module' => $this->data['payment_module'] ?? null,
 			'create_account' => $this->data['create_account'] ?? false,
-			'current_state' => (int) $this->data['current_state'],
-			'date_add' => (string) $this->data['date_add'],
+			'current_state' => (int) ($this->data['current_state'] ?? 0),
+			'date_add' => (string) ($this->data['date_add'] ?? ''),
 			'total_paid_tax_incl' => (float) ($this->data['total_paid_tax_incl'] ?? 0),
 			'total_paid_tax_excl' => (float) ($this->data['total_paid_tax_excl'] ?? 0),
 			'customer' => $customer->toArray(),

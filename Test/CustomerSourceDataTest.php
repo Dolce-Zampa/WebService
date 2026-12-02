@@ -181,10 +181,21 @@ final class CustomerSourceDataTest extends TestCase
     public function testOrderRejectsMissingRequiredFields(): void
     {
         $data = $this->order();
-        unset($data['reference']);
+        unset($data['id_cart']);
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Order reference is required');
+        $this->expectExceptionMessage('Order id_cart is required');
         OrderEntity::create($data, $this->createMock(Customer::class));
+    }
+
+    public function testCheckoutDraftDoesNotRequirePersistedOrderFields(): void
+    {
+        $data = OrderEntity::create([
+            'id_cart' => 3, 'id_carrier' => 2, 'id_lang' => 4, 'customer' => $this->profile(),
+        ], $this->createMock(Customer::class))->toArray();
+        self::assertNull($data['id']);
+        self::assertSame(3, $data['id_cart']);
+        self::assertSame(4, $data['id_lang']);
+        self::assertSame('buyer@example.test', $data['customer']['email']);
     }
 
     public function testSellerCountryIsResolvedFromActualData(): void
