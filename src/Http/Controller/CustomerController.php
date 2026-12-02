@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use PS\Webservice\Domain\Entities\CustomerEntity;
+use PS\Webservice\Domain\Object\CustomerAddresses;
 use PS\Webservice\Facades\AwsCognitoClient;
 use PS\Webservice\Facades\Repositories;
 use PS\Webservice\Repositories\CustomerRepository;
@@ -137,7 +138,7 @@ class CustomerController extends Controller
         $payload = $this->requireArrayPayload($request->getParsedBody());
         $this->validateCustomerPayload($payload);
 
-        $customer = $this->customerService->createCustomer(CustomerEntity::create($payload, $this->customerService));
+        $customer = $this->customerService->createCustomer(CustomerEntity::create($payload['customer'], $this->customerService));
 
         if (!$customer instanceof CustomerEntity) {
             return response(['message' => 'Unable to create customer'], 400);
@@ -425,65 +426,11 @@ class CustomerController extends Controller
 
         $serviceResponse = $this->customerService->getAddresses($customerId);
         $data = $serviceResponse->toArray();
-        $addresses = $data['data']['addresses']['all'] ?? $data['data']['addresses'] ?? [];
-        if (!is_array($addresses)) {
-            $addresses = [];
-        }
-        $addresses = array_values(array_filter($addresses, 'is_array'));
-
-        $query = $request->getQueryParams();
-        $deliveryAddress = $this->selectCustomerAddress($addresses, $query['id_address_delivery'] ?? null, 'delivery');
-        $invoiceAddress = $this->selectCustomerAddress($addresses, $query['id_address_invoice'] ?? null, 'invoice');
-
-        if (count($addresses) === 1) {
-            $deliveryAddress ??= $addresses[0];
-            $invoiceAddress ??= $addresses[0];
+        if ($serviceResponse->failed()) {
+            return $this->buildServiceResponse($serviceResponse);
         }
 
-        return response([
-            'addresses' => $addresses,
-            'delivery_address' => $deliveryAddress,
-            'invoice_address' => $invoiceAddress,
-        ]);
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $addresses
-     * @return array<string, mixed>|null
-     */
-    private function selectCustomerAddress(array $addresses, mixed $requestedId, string $type): ?array
-    {
-        if ($requestedId !== null) {
-            if (!is_numeric($requestedId) || (int) $requestedId <= 0) {
-                throw new \InvalidArgumentException("id_address_{$type} must be a positive integer", 400);
-            }
-
-            foreach ($addresses as $address) {
-                if ((int) ($address['id'] ?? $address['id_address'] ?? 0) === (int) $requestedId) {
-                    return $address;
-                }
-            }
-
-            throw new \InvalidArgumentException("Address {$requestedId} does not belong to the customer", 400);
-        }
-
-        foreach ($addresses as $address) {
-            if (!empty($address["is_default_{$type}"]) || ($address['type'] ?? null) === $type) {
-                return $address;
-            }
-        }
-
-        $aliases = $type === 'delivery'
-            ? ['consegna', 'spedizione', 'delivery', 'shipping']
-            : ['fatturazione', 'fattura', 'invoice', 'billing'];
-        foreach ($addresses as $address) {
-            $alias = strtolower(trim((string) ($address['alias'] ?? '')));
-            if (in_array($alias, $aliases, true)) {
-                return $address;
-            }
-        }
-
-        return $addresses[0] ?? null;
+        return response(CustomerAddresses::fromPayload($data['data'] ?? [], $request->getQueryParams()));
     }
 
     public function updateAddresses(Request $request, Response $response, array $argv): Response

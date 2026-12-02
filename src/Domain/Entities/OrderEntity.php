@@ -60,43 +60,58 @@ class OrderEntity implements ObjectInterface
 
 	public function normalizeData(): void
 	{
-		$customerData = $this->data['customer'] ?? [];
+        if (!is_array($this->data['customer'] ?? null)) {
+            throw new \InvalidArgumentException('Order customer is required');
+        }
+        $required = !empty($this->data['recovery_attempt'])
+            ? ['id_carrier', 'id_cart', 'current_state', 'date_add']
+            : ['id', 'id_carrier', 'reference', 'id_cart', 'current_state', 'date_add', 'total_paid_tax_incl', 'total_paid_tax_excl'];
+        foreach ($required as $field) {
+            if (!array_key_exists($field, $this->data) || $this->data[$field] === null) {
+                throw new \InvalidArgumentException("Order {$field} is required");
+            }
+        }
+		$customerData = $this->data['customer'];
 		$customerData['delivery_address'] = $this->data['delivery_address'] ?? $customerData['delivery_address'] ?? null;
 		$customerData['invoice_address'] = $this->data['invoice_address'] ?? $customerData['invoice_address'] ?? null;
-		$customerData['phone'] = $customerData['phone'] ?? $customerData['phone_mobile'] ?? null;
 		$customer = CustomerEntity::create($customerData, $this->service);
 		$idLang = null;
 		foreach ([$this->data['id_lang'] ?? null, $this->data['cart']['id_lang'] ?? null, $customerData['id_lang'] ?? null] as $languageId) {
-			if (is_numeric($languageId) && (int) $languageId > 0) {
-				$idLang = (int) $languageId;
+			if ($languageId !== null) {
+				$idLang = $languageId;
 				break;
 			}
 		}
 		if ($idLang === null) {
 			$idLang = Configuration::valueFor('PS_LANG_DEFAULT');
 		}
-		if (!is_numeric($idLang) || (int) $idLang <= 0) {
+		if (filter_var($idLang, FILTER_VALIDATE_INT) === false || (int) $idLang <= 0) {
 			throw new \InvalidArgumentException('Order language is required and must be a positive integer');
 		}
 		$data = [
-			'id' => $this->data['id'],
+			'id' => $this->data['id'] ?? null,
 			'id_carrier' => $this->data['id_carrier'], //
 			'id_guest' => $this->data['id_guest'] ?? null,
-			'id_customer' => $this->data['id_customer'],
-			'reference' => (string) $this->data['reference'],
+			'id_customer' => $this->data['id_customer'] ?? $customerData['id'] ?? null,
+			'reference' => (string) ($this->data['reference'] ?? ''),
 			'id_cart' => $this->data['id_cart'],
 			'payment_module' => $this->data['payment_module'] ?? null,
 			'create_account' => $this->data['create_account'] ?? false,
 			'current_state' => (int) $this->data['current_state'],
 			'date_add' => (string) $this->data['date_add'],
-			'total_paid_tax_incl' => (float) $this->data['total_paid_tax_incl'],
-			'total_paid_tax_excl' => (float) $this->data['total_paid_tax_excl'],
+			'total_paid_tax_incl' => (float) ($this->data['total_paid_tax_incl'] ?? 0),
+			'total_paid_tax_excl' => (float) ($this->data['total_paid_tax_excl'] ?? 0),
 			'customer' => $customer->toArray(),
 			'expires_at' => $this->data['expires_at'] ?? time() + 3600,
 			'recovery_attempt' => $this->data['recovery_attempt'] ?? false,
 			'id_lang' => (int) $idLang,
 			'tracking' => $this->data['tracking'] ?? null,
 		];
+        foreach (['id_address_delivery', 'id_address_invoice'] as $field) {
+            if (array_key_exists($field, $this->data)) {
+                $data[$field] = $this->data[$field];
+            }
+        }
 		$this->data = $data;
 	}
 

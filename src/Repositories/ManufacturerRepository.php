@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use PS\Webservice\Domain\Entities\ManufactureEntity;
 use PS\Webservice\Domain\Models\PS\Manufacturers\Manufacturer;
 use PS\Webservice\Domain\Models\PS\State;
+use PS\Webservice\Domain\Models\PS\Configuration;
 use PS\Webservice\Domain\Models\PS\Suppliers\Supplier;
 use Ramsey\Uuid\Uuid;
 
@@ -129,10 +130,9 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
      */
     private function createOrUpdateManufacturerLang(Manufacturer $manufacturer, ManufactureEntity $manufacture): void
     {
-        $manufacturer->lang()->updateOrCreate(
-            ['id_manufacturer' => $manufacturer->id_manufacturer],
+        $manufacturer->lang()->updateOrInsert(
+            ['id_manufacturer' => $manufacturer->id_manufacturer, 'id_lang' => $this->resolveLanguage($manufacture)],
             [
-                'id_lang' => 1,
                 'description' => $manufacture->description,
                 'short_description' => $manufacture->short_description,
                 'meta_title' => $manufacture->meta_title,
@@ -254,7 +254,7 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
                 );
 
                 // 2. Salva la relazione lang se ci sono dati
-                $this->createOrUpdateSupplierLang($supplier, ['id_lang' => 1]);
+                $this->createOrUpdateSupplierLang($supplier, ['id_lang' => $this->resolveLanguage($manufacturer)]);
 
                 // 3. Salva la relazione shop se ci sono dati
                 $this->createOrUpdateSupplierShop($supplier, ['id_shop' => 1]);
@@ -282,10 +282,19 @@ class ManufacturerRepository extends PrestashopRepository implements RepositoryI
      */
     private function createOrUpdateSupplierLang(Supplier $supplier, array $langData): void
     {
-        $supplier->lang()->updateOrCreate(
-            ['id_supplier' => $supplier->id_supplier],
+        $supplier->lang()->updateOrInsert(
+            ['id_supplier' => $supplier->id_supplier, 'id_lang' => $langData['id_lang']],
             $langData
         );
+    }
+
+    private function resolveLanguage(ManufactureEntity $manufacturer): int
+    {
+        $id = $manufacturer->get('id_lang') ?? Configuration::valueFor('PS_LANG_DEFAULT');
+        if (filter_var($id, FILTER_VALIDATE_INT) === false || (int) $id <= 0) {
+            throw new \InvalidArgumentException('A valid seller language is required');
+        }
+        return (int) $id;
     }
 
     /**
