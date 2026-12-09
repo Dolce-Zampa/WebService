@@ -37,7 +37,8 @@ final class CouponCheckoutControllerTest extends TestCase
             'id_guest' => null, 'id_lang' => 1, 'reference' => '', 'current_state' => 0, 'date_add' => '',
             'total_paid_tax_incl' => 20, 'total_paid_tax_excl' => 20, 'payment_module' => 'webserviceapi',
             'customer' => ['email' => 'test@example.com', 'firstname' => 'Test', 'lastname' => 'Customer'],
-            'delivery_address' => ['id_country' => 10], 'invoice_address' => ['id_country' => 10]]);
+            'delivery_address' => ['id_country' => 10, 'address1' => 'Via Consegna 1', 'city' => 'Roma'],
+            'invoice_address' => ['id_country' => 10, 'address1' => 'Via Fattura 2', 'city' => 'Milano']]);
         $response = (new OrderController($service, $gateway))->createOrder($request, $this->createMock(ResponseInterface::class), []);
         self::assertSame(201, $response->getStatusCode());
     }
@@ -75,7 +76,8 @@ final class CouponCheckoutControllerTest extends TestCase
         $payload = ['id' => 1, 'id_cart' => 10, 'id_customer' => 5, 'id_guest' => null, 'id_carrier' => 2, 'id_lang' => 1,
             'reference' => '', 'current_state' => 0, 'date_add' => '', 'total_paid_tax_incl' => 1, 'total_paid_tax_excl' => 1,
             'customer' => ['email' => 'test@example.com', 'firstname' => 'Test', 'lastname' => 'Customer'],
-            'delivery_address' => ['id_country' => 10], 'invoice_address' => ['id_country' => 10],
+            'delivery_address' => ['id_country' => 10, 'address1' => 'Via Consegna 1', 'city' => 'Roma'],
+            'invoice_address' => ['id_country' => 10, 'address1' => 'Via Fattura 2', 'city' => 'Milano'],
             'cart_rules' => [['code' => 'SAVE10', 'reduction_percent' => 99, 'reduction_amount' => 999]]];
         $request = $this->createMock(ServerRequestInterface::class);
         $request->method('getParsedBody')->willReturn($payload);
