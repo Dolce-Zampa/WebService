@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../classes/MlabFactoryHarnessQuote.php';
 
 class webserviceapivalidationModuleFrontController extends ModuleFrontController
 {
@@ -13,6 +14,14 @@ class webserviceapivalidationModuleFrontController extends ModuleFrontController
         $cart = $this->context->cart;
         if (!Validate::isLoadedObject($cart) || !(int) $cart->id || !count($cart->getProducts())) {
             Tools::redirect('index.php?controller=order&step=1');
+        }
+        try {
+            (new MlabFactoryHarnessQuote($this->module, (int) $cart->id_shop))
+                ->assertOrderAllowed($cart->getProducts());
+        } catch (MlabFactoryApiException $error) {
+            $this->errors[] = $this->module->l('Il preventivo della pettorina non è ancora disponibile. Rimuovi la pettorina dal carrello per proseguire.');
+            $this->redirectWithNotifications('index.php?controller=order&step=1');
+            return;
         }
 
         $customer = new Customer((int) $cart->id_customer);

@@ -10,6 +10,10 @@ $app->addRoutingMiddleware();
 $errorMiddleware = $app->addErrorMiddleware(true, true, true, $logger);
 $errorMiddleware->setDefaultErrorHandler(function (\Slim\Http\ServerRequest $request, Throwable $e) use ($logger, $app) {
 
+    if ($e instanceof \PS\Webservice\Service\PS\HarnessQuoteException) {
+        return response($e->payload(), $e->getCode())->withHeader('Cache-Control', 'no-store');
+    }
+
     $procId = uniqid();
     $logger->error('Unhandled request error', [
         'exception_type' => get_class($e),
