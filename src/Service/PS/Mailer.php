@@ -172,7 +172,7 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                         'to_email' => $email,
                         'template' => TemplateMail::ABBANDONED_CART->value,
                         'template_vars' => [
-                            'products_list' => $this->recoveryCartHtml($products),
+                            'products_list' => $this->recoveryCartHtml($products, $cartTotal),
                             'cart_total' => $cartTotal,
                             'recovery_url' => $paymentUrl,
                             'firstname' => $firstname,
@@ -401,9 +401,10 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
             . '</span>';
     }
 
-    private function recoveryCartHtml(array $products): string
+    private function recoveryCartHtml(array $products, string $cartTotal): string
     {
         $productsHtml = '';
+        $subtotalCents = 0;
 
         foreach ($products as $product) {
             $priceData = $product['price_data'] ?? [];
@@ -411,11 +412,9 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
             $image = $productData['images'][0] ?? '';
             $name = $productData['name'] ?? '';
 
-            if (str_starts_with($name, 'Corriere')) {
-                continue;
-            }
-
-            $price = ((int) ($priceData['unit_amount'] ?? 0)) / 100;
+            $quantity = max(1, (int) ($product['quantity'] ?? 1));
+            $lineCents = (int) ($priceData['unit_amount'] ?? 0) * $quantity;
+            $subtotalCents += $lineCents;
             $safeName = htmlspecialchars($name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $safeImage = htmlspecialchars($image, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $thumbnail = $safeImage === ''
@@ -438,7 +437,7 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                             style="padding:16px 12px;font-family:Arial,Helvetica,sans-serif;">
 
                             <div style="font-size:14px;line-height:20px;font-weight:600;color:#252525;">
-                                ' . $safeName . '
+                                ' . $safeName . ($quantity > 1 ? ' × ' . $quantity : '') . '
                             </div>
 
                         </td>
@@ -448,12 +447,22 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                             align="right"
                             style="padding:16px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;color:#252525;white-space:nowrap;">
 
-                            €' . number_format((float)$price, 2, ',', '.') . '
+                            €' . number_format($lineCents / 100, 2, ',', '.') . '
 
                         </td>
 
                     </tr>
                 </table>';
+        }
+
+        if (is_numeric($cartTotal)) {
+            $discountCents = $subtotalCents - (int) round((float) $cartTotal * 100);
+            if ($discountCents > 0) {
+                $productsHtml .= '<table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation">'
+                    . '<tr><td style="padding:16px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#252525">Sconto applicato</td>'
+                    . '<td align="right" style="padding:16px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#252525">-€'
+                    . number_format($discountCents / 100, 2, ',', '.') . '</td></tr></table>';
+            }
         }
 
         return $productsHtml;
