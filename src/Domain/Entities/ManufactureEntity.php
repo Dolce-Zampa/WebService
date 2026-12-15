@@ -48,18 +48,21 @@ class ManufactureEntity extends Entity implements ObjectInterface
 
 	public function normalizeData(): void
 	{
-		$this->data['id_country'] = Country::resolveId($this->data);
+		// Public PrestaShop manufacturer payloads do not include address fields.
+		if (array_key_exists('id_country', $this->data) || array_key_exists('country', $this->data)) {
+			$this->data['id_country'] = Country::resolveId($this->data);
+		}
 		$this->data['slug'] = $this->data['link_rewrite'] ?? '';
 		$this->data['image'] = $this->getAvatar();
-		$this->data['firstname'] = $this->data['first_name'];
-		$this->data['lastname'] = $this->data['last_name'];
+		$this->data['firstname'] = $this->data['first_name'] ?? null;
+		$this->data['lastname'] = $this->data['last_name'] ?? null;
 		$this->data['newsletter'] = (bool) ($this->data['newsletter'] ?? false);
 
 		$isPremium = Manufacturer::where('id_manufacturer', $this->getId())
 			->where('premium', true)
 			->exists();
 		
-		if($isPremium || $this->data['premium'] == true) {
+		if($isPremium || ($this->data['premium'] ?? false) == true) {
 			$this->data['premium'] = true;
 			$this->data['link_domain'] = "https://". $this->data['link_rewrite'] . 'dolcezampa.com';
 		} else {
