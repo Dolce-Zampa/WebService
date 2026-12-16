@@ -576,3 +576,13 @@ il prezzo base nativo più i supplementi dal catalogo corrente. Il WebService lo
 espone con `POST /api/product/{id_product}/necklace/quote`.
 Il preventivo è pubblico, in EUR, non persistente e `no-store`.
 Vedere il [contratto API collana](../../../docs/necklace-quotes.md).
+
+## Collana in carrello e ordine (1.1.8)
+
+La personalizzazione nativa conserva le scelte validate e il riferimento
+facoltativo all’anteprima privata. Il checkout ricalcola il supplemento e la
+conferma verifica la riga contro lo snapshot immutabile del pagamento. L’ordine
+conserva una copia indipendente, con note leggibili e dati per l’artigiano.
+
+Eseguire l’upgrade del modulo per creare le tabelle e registrare il nuovo hook.
+Vedere il [contratto carrello e ordine](../../../docs/necklace-cart-order.md).

@@ -6,6 +6,7 @@ on:
       - master
       - configuratore-v2
       - codex/dz-267-charm-pricing
+      - codex/dz-256-necklace-quote
 
 jobs:
   test:

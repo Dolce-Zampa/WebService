@@ -105,6 +105,13 @@ class OrderEntity implements ObjectInterface
 			'id_lang' => (int) $idLang,
 			'tracking' => $this->data['tracking'] ?? null,
 		];
+        if (is_array($this->data['products'] ?? null)) {
+            $data['products'] = $this->data['products'];
+            foreach ($data['products'] as &$line) {
+                if (is_array($line['necklace'] ?? null)) $line['necklace'] = \PS\Webservice\Service\Necklace\NecklacePresentation::decorate($line['necklace']);
+            }
+            unset($line);
+        }
         foreach (['id_address_delivery', 'id_address_invoice'] as $field) {
             if (array_key_exists($field, $this->data)) {
                 $data[$field] = $this->data[$field];

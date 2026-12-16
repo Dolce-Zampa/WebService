@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
+require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
 
 class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -134,7 +135,11 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         if (!array_key_exists('amount_paid', $payload)) {
             $amountPaid = (float) $cart->getOrderTotal(true, Cart::BOTH);
         }
+        $hasNecklaces = MlabNecklaceCart::validateCart($cart, false);
         $checkoutSnapshotId = (string) MlabFactoryApiHelper::getValue($payload, 'checkout_snapshot_id', '');
+        if ($hasNecklaces && $checkoutSnapshotId === '') {
+            throw new MlabFactoryApiException('An immutable checkout snapshot is required for necklaces.', 409);
+        }
         if ($checkoutSnapshotId !== '') {
             // A paid snapshot is immutable. In particular, the legacy generic
             // fee product must never be used to reconcile a protected cart.
@@ -166,6 +171,7 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
             throw new MlabFactoryApiException('Order was not created.', 500, array('id_cart' => (int) $cart->id));
         }
 
+        MlabNecklaceCart::captureOrder($order, $cart);
         return array(
             'message' => 'Order finalized successfully.',
             'order' => MlabFactoryApiHelper::serializeOrder($order),
@@ -477,6 +483,9 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
             }
         }
 
+        if ($idCustomer <= 0 && $idGuest <= 0 && MlabNecklaceCart::orderRows($order)) {
+            throw new MlabFactoryApiException('An order owner is required.', 403);
+        }
         require_once dirname(__FILE__) . '/../../classes/MlabOrderTracking.php';
         $orderData = MlabFactoryApiHelper::serializeOrder($order);
         $orderData['tracking'] = MlabOrderTracking::forOrder($order);
@@ -598,17 +607,20 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
                 'product_id' => (int) ($line['product_id'] ?? 0),
                 'product_attribute_id' => (int) ($line['product_attribute_id'] ?? 0),
                 'customization_id' => (int) ($line['customization_id'] ?? 0),
+                'necklace_hash' => $line['necklace_hash'] ?? null,
                 'quantity' => (int) ($line['quantity'] ?? 0),
                 'unit_amount_tax_incl_cents' => (int) ($line['unit_amount_tax_incl_cents'] ?? -1),
                 'total_amount_tax_incl_cents' => (int) ($line['total_amount_tax_incl_cents'] ?? -1),
             );
         }
         $actualLines = array();
+        $necklaces = MlabNecklaceCart::cartRows($cart);
         foreach ($cart->getProducts() as $line) {
             $actualLines[] = array(
                 'product_id' => (int) ($line['id_product'] ?? 0),
                 'product_attribute_id' => (int) ($line['id_product_attribute'] ?? 0),
                 'customization_id' => (int) ($line['id_customization'] ?? 0),
+                'necklace_hash' => $necklaces[(int) ($line['id_customization'] ?? 0)]['configuration_hash'] ?? null,
                 'quantity' => (int) ($line['cart_quantity'] ?? 0),
                 'unit_amount_tax_incl_cents' => $this->minorAmount($line['price_wt'] ?? null),
                 'total_amount_tax_incl_cents' => $this->minorAmount($line['total_wt'] ?? null),
