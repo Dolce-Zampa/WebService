@@ -40,9 +40,10 @@ class Order extends Cart implements PrestashopServiceInterface
 
         $queryString = http_build_query([
             'reference' => $cachedOrder[0]['reference'],
+            'id_customer' => $customerId, 'id_guest' => $guestId,
         ]);
 
-        $this->setCheckoutModuleRoute('order', "/orders?{$queryString}", ['reference' => $cachedOrder[0]['reference']]);
+        $this->setCheckoutModuleRoute('order', "/orders?{$queryString}", ['reference' => $cachedOrder[0]['reference'], 'id_customer' => $customerId, 'id_guest' => $guestId]);
 
         try {
             $response = $this->httpService->invoke('GET');

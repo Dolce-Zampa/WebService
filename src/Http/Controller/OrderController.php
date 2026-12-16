@@ -576,6 +576,8 @@ class OrderController extends CartController
             // Normalize checkout addresses before calling PrestaShop. The module
             // accepts the ISO country too, but deployed versions require the
             // native id_country field when calculating a carrier quote.
+            // Products are loaded from the owned cart below, never from client metadata.
+            unset($payload['products']);
             $newOrder = OrderEntity::create($payload, $this->orderService);
             $checkout = $newOrder->toArray();
             $checkout['delivery_address'] = $checkout['customer']['delivery_address'] ?? null;
@@ -919,6 +921,9 @@ class OrderController extends CartController
     private function persistCheckoutSnapshot(OrderSession $orderSession, array $cart): void
     {
         if ($this->checkoutSnapshots === null) {
+            foreach ($cart['products'] ?? [] as $line) {
+                if (is_array($line['necklace'] ?? null)) throw new \RuntimeException('Necklace checkout snapshots are unavailable.');
+            }
             return;
         }
 
