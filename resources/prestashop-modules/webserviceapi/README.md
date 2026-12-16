@@ -568,3 +568,11 @@ Il salvataggio verifica schema e appartenenza delle combinazioni a impatto zero.
 La lettura WebService usa `PS_SHOP_ID`, predefinito a 1.
 Vedere il [contratto del configuratore collana](../../../docs/necklace-configurator.md)
 e il [JSON di esempio](../../../docs/examples/necklace-configurator.json).
+
+## Preventivo collana (1.1.7)
+
+Il controller nativo autenticato `necklacequote` valida la selezione e restituisce
+il prezzo base nativo più i supplementi dal catalogo corrente. Il WebService lo
+espone con `POST /api/product/{id_product}/necklace/quote`.
+Il preventivo è pubblico, in EUR, non persistente e `no-store`.
+Vedere il [contratto API collana](../../../docs/necklace-quotes.md).

@@ -40,6 +40,7 @@ $app->group('/api', function () use ($app) {
     $app->get('/api/product/{slug}', PS\Webservice\Http\Controller\ProductController::class . ':productDetail')->addMiddleware(new \PS\Webservice\Http\Middleware\CachingMiddleware('product-detail'));
     $app->post('/api/product/{id_product}/reviews', PS\Webservice\Http\Controller\ProductController::class . ':addProductReview');
     $app->post('/api/product/customizzation/upload-file', PS\Webservice\Http\Controller\ProductController::class . ':uploadCustomizationFile');
+    $app->post('/api/product/{id_product}/necklace/quote', PS\Webservice\Http\Controller\ProductController::class . ':necklaceQuote')->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
     $app->post('/api/product/configurator/{id_product}', PS\Webservice\Http\Controller\ProductController::class . ':buildConfigurator');
     
     /** brands list */

@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - configuratore-v2
+      - codex/dz-267-charm-pricing
 
 jobs:
   test:
