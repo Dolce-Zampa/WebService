@@ -80,7 +80,11 @@ class HttpService implements HttpServiceInterface
             }
 
             Log::debug('Outgoing HTTP request', ['method' => $method]);
-            $response = $stream->request($method, $this->api . $this->config->getQueryParams(), $options);
+            $query = $this->config->getQueryParams();
+            if ($query !== '' && !str_contains($this->api, '?')) {
+                $query = '?' . ltrim($query, '&');
+            }
+            $response = $stream->request($method, $this->api . $query, $options);
 
             if(is_null($response)) {
                 throw new \RuntimeException("HTTP request failed: No response received.");

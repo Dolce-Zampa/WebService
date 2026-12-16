@@ -46,7 +46,7 @@ class Product extends PrestashopService implements PrestashopServiceInterface
 
     private function productCacheKey(string $key, array $tags): string
     {
-        return 'product-cache:v4:' . $this->contextKey() . ':' . self::revisionFor($tags) . ':' . $key;
+        return 'product-cache:v5:' . $this->contextKey() . ':' . self::revisionFor($tags) . ':' . $key;
     }
 
     /** TTL is in minutes; zero means forever. */
