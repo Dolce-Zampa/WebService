@@ -550,3 +550,12 @@ e negozi; i prezzi specifici globali con `id_product = 0` e le regole carrello
 non sono coperti. Questo controllo rileva il passaggio del tempo: modifiche o
 cancellazioni di prezzi specifici già trascorsi richiedono la normale
 invalidazione al salvataggio o uno svuotamento esplicito della cache.
+
+## Supplementi collana (1.1.5)
+
+Il modello prezzi, la persistenza del supplemento per personalizzazione e l’hook
+`actionProductPriceCalculation` sono documentati in
+[docs/necklace-pricing.md](../../../docs/necklace-pricing.md).
+La funzione collana richiede PrestaShop 9+. Le API di validazione e salvataggio
+sono da collegare in DZ-256 e DZ-257. Aggiornare il modulo dal back office per
+creare la tabella e registrare l’hook prima di collegare queste API.

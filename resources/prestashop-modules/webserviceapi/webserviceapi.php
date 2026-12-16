@@ -23,7 +23,7 @@ class webserviceapi extends PaymentModule
     {
         $this->name = 'webserviceapi';
         $this->tab = 'administration';
-        $this->version = '1.1.4';
+        $this->version = '1.1.5';
         $this->author = 'MlabFactory - Marco De Felice';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -39,6 +39,7 @@ class webserviceapi extends PaymentModule
     {
         return parent::install()
             && $this->installConfigurator()
+            && $this->installNecklacePricing()
             && $this->registerHook('moduleRoutes')
             && $this->registerHook('paymentOptions')
             && $this->registerHook('paymentReturn')
@@ -51,6 +52,18 @@ class webserviceapi extends PaymentModule
             && Configuration::updateValue(self::CONFIG_CHATGPT_IMAGE_PROMPT, '')
             && $this->registerHook('actionGetExtraMailTemplateVars')
             && $this->registerHook('actionEmailSendBefore');
+    }
+
+    public function installNecklacePricing()
+    {
+        require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
+        return MlabNecklacePriceImpact::install() && $this->registerHook('actionProductPriceCalculation');
+    }
+
+    public function hookActionProductPriceCalculation($params)
+    {
+        require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
+        MlabNecklacePriceImpact::apply($params);
     }
 
     public function installMarketplaceShipping()
