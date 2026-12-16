@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - master
+      - configuratore-v2
 
 jobs:
   test:

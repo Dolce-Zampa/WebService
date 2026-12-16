@@ -101,7 +101,8 @@ final class ProductCacheTest extends TestCase
 
     public function test_catalog_response_cache_is_isolated_between_configured_shops(): void
     {
-        $previous = $_ENV['PS_SHOP_ID'] ?? null;
+        $previousEnv = $_ENV['PS_SHOP_ID'] ?? null;
+        $previousServer = $_SERVER['PS_SHOP_ID'] ?? null;
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/products');
         $handler = new class implements RequestHandlerInterface {
             public int $calls = 0;
@@ -114,17 +115,20 @@ final class ProductCacheTest extends TestCase
             }
         };
         try {
-            $_ENV['PS_SHOP_ID'] = '1';
+            // Dotenv populates both sources. env() reads $_SERVER first.
+            $_ENV['PS_SHOP_ID'] = $_SERVER['PS_SHOP_ID'] = '1';
             $middleware = new CachingMiddleware('products');
             self::assertSame('{"shop":1}', (string) $middleware->process($request, $handler)->getBody());
-            $_ENV['PS_SHOP_ID'] = '2';
+            $_ENV['PS_SHOP_ID'] = $_SERVER['PS_SHOP_ID'] = '2';
             self::assertSame('{"shop":2}', (string) $middleware->process($request, $handler)->getBody());
-            $_ENV['PS_SHOP_ID'] = '1';
+            $_ENV['PS_SHOP_ID'] = $_SERVER['PS_SHOP_ID'] = '1';
             self::assertSame('HIT', $middleware->process($request, $handler)->getHeaderLine('X-Cache'));
             self::assertSame(2, $handler->calls);
         } finally {
-            if ($previous === null) unset($_ENV['PS_SHOP_ID']);
-            else $_ENV['PS_SHOP_ID'] = $previous;
+            if ($previousEnv === null) unset($_ENV['PS_SHOP_ID']);
+            else $_ENV['PS_SHOP_ID'] = $previousEnv;
+            if ($previousServer === null) unset($_SERVER['PS_SHOP_ID']);
+            else $_SERVER['PS_SHOP_ID'] = $previousServer;
         }
     }
 
