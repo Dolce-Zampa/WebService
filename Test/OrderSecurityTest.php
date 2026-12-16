@@ -503,16 +503,16 @@ final class OrderSecurityTest extends TestCase
             'products' => [['id_product' => 7, 'id_product_attribute' => 999, 'quantity' => 1, 'price_wt' => '0.01']],
             'total_paid_tax_incl' => 0.01,
             'total_paid_tax_excl' => 20.00,
-            'delivery_address' => ['address1' => 'Via Main', 'id_country' => 10],
-            'invoice_address' => ['address1' => 'Via Main', 'id_country' => 10],
+            'delivery_address' => ['address1' => 'Via Main', 'city' => 'Roma', 'id_country' => 10],
+            'invoice_address' => ['address1' => 'Via Main', 'city' => 'Roma', 'id_country' => 10],
             'customer' => [
                 'id_customer' => 5,
                 'firstname' => 'Mario',
                 'lastname' => 'Rossi',
                 'email' => 'mario@example.com',
                 'phone' => '123456789',
-                'delivery_address' => ['address1' => 'Via Main', 'id_country' => 10],
-                'invoice_address' => ['address1' => 'Via Main', 'id_country' => 10],
+                'delivery_address' => ['address1' => 'Via Main', 'city' => 'Roma', 'id_country' => 10],
+                'invoice_address' => ['address1' => 'Via Main', 'city' => 'Roma', 'id_country' => 10],
             ],
         ]);
         $response = $this->createMock(ResponseInterface::class);
@@ -545,8 +545,8 @@ final class OrderSecurityTest extends TestCase
             'id_cart' => 10, 'id_customer' => 5, 'id_carrier' => 20, 'id_lang' => 1,
             'shipping_expected_cents' => 390,
             'customer' => ['firstname' => 'Ada', 'lastname' => 'Rossi', 'email' => 'ada@example.com'],
-            'delivery_address' => ['address1' => 'Via Roma', 'id_country' => 10],
-            'invoice_address' => ['address1' => 'Via Roma', 'id_country' => 10],
+            'delivery_address' => ['address1' => 'Via Roma', 'city' => 'Roma', 'id_country' => 10],
+            'invoice_address' => ['address1' => 'Via Roma', 'city' => 'Roma', 'id_country' => 10],
         ]);
         $response = $this->createOrderController($service, $stripe)->createOrder($request, $this->createMock(ResponseInterface::class), []);
         self::assertSame(409, $response->getStatusCode());

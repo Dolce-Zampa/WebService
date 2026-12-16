@@ -54,6 +54,18 @@ final class StripeWebhookControllerTest extends TestCase
         $this->taggedCache = $taggedCache;
     }
 
+    private function seedCountryData(): void
+    {
+        $schema = \Illuminate\Database\Capsule\Manager::schema();
+        if (!$schema->hasTable('country')) {
+            $schema->create('country', function ($table): void {
+                $table->integer('id_country')->primary();
+                $table->string('iso_code');
+            });
+        }
+        \Illuminate\Database\Capsule\Manager::table('country')->updateOrInsert(['id_country' => 42], ['iso_code' => 'IT']);
+    }
+
     private function buildRequest(string $body, string $sigHeader = ''): ServerRequestInterface
     {
         $stream = $this->createMock(StreamInterface::class);
@@ -434,6 +446,7 @@ final class StripeWebhookControllerTest extends TestCase
             $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
             $db->bootEloquent();
             $db->setAsGlobal();
+            $this->seedCountryData();
             $db->schema()->create('manufacturer_details', function ($table): void {
                 $table->unsignedInteger('id_manufacturer')->primary();
                 $table->string('commission');
@@ -1014,6 +1027,7 @@ final class StripeWebhookControllerTest extends TestCase
 
     public function test_guest_checkout_accepts_the_cached_order_session_object(): void
     {
+        $this->seedCountryData();
         $orderService = $this->createMock(Order::class);
         $customer = \PS\Webservice\Domain\Entities\CustomerEntity::create([
             'email' => 'guest@example.com', 'firstname' => 'Stefano', 'lastname' => 'Galmarini',

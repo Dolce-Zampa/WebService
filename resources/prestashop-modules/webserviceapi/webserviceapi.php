@@ -5,6 +5,7 @@ if (!defined('_PS_VERSION_')) {
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 require_once __DIR__ . '/classes/MlabMarketplaceShipping.php';
+require_once __DIR__ . '/classes/MlabFactoryConfigurator.php';
 
 class webserviceapi extends PaymentModule
 {
@@ -22,7 +23,7 @@ class webserviceapi extends PaymentModule
     {
         $this->name = 'webserviceapi';
         $this->tab = 'administration';
-        $this->version = '1.1.3';
+        $this->version = '1.1.4';
         $this->author = 'MlabFactory - Marco De Felice';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -117,26 +118,26 @@ class webserviceapi extends PaymentModule
     {
         $row = Db::getInstance()->getRow('SELECT `active`, `json` FROM `' . _DB_PREFIX_ . 'webserviceapi_configurator`
             WHERE id_product = ' . (int) $productId . ' AND id_shop = ' . (int) $this->context->shop->id);
+        $json = $row ? (string) $row['json'] : '';
         return array('configurator_active' => $row ? (bool) $row['active'] : false,
-            'configurator_json' => $row ? (string) $row['json'] : '');
+            'configurator_json' => $json);
     }
 
-    public function validateConfiguratorJson($json)
+    public function getProductConfiguratorFormData($productId)
     {
-        if (!is_string($json)) {
-            throw new InvalidArgumentException('Configurator JSON must be a string.');
-        }
-        if (trim($json) !== '') {
-            json_decode($json);
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                throw new InvalidArgumentException('Invalid configurator JSON: ' . json_last_error_msg());
-            }
-        }
+        $values = $this->getProductConfigurator($productId);
+        $values['configurator_type'] = MlabFactoryConfigurator::typeFromJson($values['configurator_json']);
+        return $values;
+    }
+
+    public function validateConfiguratorJson($json, $active = false)
+    {
+        MlabFactoryConfigurator::validateJson($json, (bool) $active);
     }
 
     public function saveProductConfigurator($productId, $active, $json)
     {
-        $this->validateConfiguratorJson($json);
+        $this->validateConfiguratorJson($json, $active);
         if (!Db::getInstance()->execute('INSERT INTO `' . _DB_PREFIX_ . 'webserviceapi_configurator`
             (`id_product`, `id_shop`, `active`, `json`) VALUES (' . (int) $productId . ', '
             . (int) $this->context->shop->id . ', ' . (int) (bool) $active . ", '" . pSQL($json, true) . "')
@@ -151,7 +152,7 @@ class webserviceapi extends PaymentModule
         if ($this->configuratorFormBuilt) {
             return '';
         }
-        $this->context->smarty->assign($this->getProductConfigurator((int) $params['id_product']));
+        $this->context->smarty->assign($this->getProductConfiguratorFormData((int) $params['id_product']));
         return $this->display(__FILE__, 'views/templates/hook/configurator.tpl');
     }
 
@@ -159,7 +160,7 @@ class webserviceapi extends PaymentModule
     {
         $builder = $params['form_builder'];
         require_once __DIR__ . '/classes/MlabFactoryConfiguratorType.php';
-        $values = $this->getProductConfigurator((int) ($params['id'] ?? 0));
+        $values = $this->getProductConfiguratorFormData((int) ($params['id'] ?? 0));
         $builder->add('webserviceapi_configurator', MlabFactoryConfiguratorType::class, array(
             'label' => 'Configuratore',
             'data' => $values,
@@ -198,7 +199,10 @@ class webserviceapi extends PaymentModule
     {
         $data = $params['form_data']['webserviceapi_configurator'] ?? ($params['form_data']['options'] ?? $params['form_data']);
         if (array_key_exists('configurator_json', $data)) {
-            $this->saveProductConfigurator((int) $params['id'], !empty($data['configurator_active']), (string) $data['configurator_json']);
+            $active = !empty($data['configurator_active']);
+            $type = $data['configurator_type'] ?? MlabFactoryConfigurator::TYPE_LEGACY;
+            $json = MlabFactoryConfigurator::withType((string) $data['configurator_json'], $type);
+            $this->saveProductConfigurator((int) $params['id'], $active, $json);
         }
     }
 
@@ -248,7 +252,12 @@ class webserviceapi extends PaymentModule
         if (isset($this->context->employee) && (int) $this->context->employee->id > 0
             && Tools::getIsset('webserviceapi_configurator_json')) {
             try {
-                $this->validateConfiguratorJson((string) Tools::getValue('webserviceapi_configurator_json'));
+                $json = MlabFactoryConfigurator::withType(
+                    (string) Tools::getValue('webserviceapi_configurator_json'),
+                    Tools::getValue('webserviceapi_configurator_type', MlabFactoryConfigurator::TYPE_LEGACY)
+                );
+                $active = (bool) Tools::getValue('webserviceapi_configurator_active', 0);
+                $this->validateConfiguratorJson($json, $active);
             } catch (InvalidArgumentException $exception) {
                 throw new PrestaShopException($exception->getMessage());
             }
@@ -259,9 +268,13 @@ class webserviceapi extends PaymentModule
     {
         if (isset($this->context->employee) && (int) $this->context->employee->id > 0
             && Tools::getIsset('webserviceapi_configurator_json')) {
+            $json = MlabFactoryConfigurator::withType(
+                (string) Tools::getValue('webserviceapi_configurator_json', ''),
+                Tools::getValue('webserviceapi_configurator_type', MlabFactoryConfigurator::TYPE_LEGACY)
+            );
             $this->saveProductConfigurator((int) $product->id,
                 Tools::getValue('webserviceapi_configurator_active', 0),
-                (string) Tools::getValue('webserviceapi_configurator_json', ''));
+                $json);
         }
     }
 

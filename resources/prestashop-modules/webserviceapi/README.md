@@ -443,17 +443,28 @@ Se i file sono stati copiati manualmente e i campi non compaiono, aprire
 ripristina tabella e hook. Riaprire poi la scheda prodotto; se necessario,
 svuotare la cache da **Parametri avanzati > Prestazioni**.
 
-La scheda prodotto mostra **Configuratore attivo** e **Configuratore JSON**
-(nella scheda Configuratore su PrestaShop 8.1 e 9). Il JSON è un testo non tradotto,
-può essere vuoto e viene validato prima del salvataggio. Disattivare il
-configuratore conserva il JSON. I valori sono separati per prodotto e negozio
-corrente; modificare ogni negozio nel relativo contesto. La tabella viene
-conservata alla disinstallazione per evitare perdita delle configurazioni.
+La scheda prodotto mostra **Tipo di configuratore**, **Configuratore attivo** e
+**Configurazione JSON** (nella scheda Configuratore su PrestaShop 8.1 e 9).
+Scegliere **Configuratore esistente** mantiene il JSON legacy senza riscriverlo;
+scegliere **Pettorina su misura** aggiunge il discriminante
+`type: "made_to_measure_harness"` al JSON. Le configurazioni sono salvate per
+prodotto e negozio corrente; modificare ogni negozio nel relativo contesto. La
+tabella viene conservata alla disinstallazione per evitare perdita delle
+configurazioni.
+
+Per la pettorina, `colors` usa lo stesso array di colori esadecimali del
+configuratore attuale. Il JSON include inoltre `guideImageUrl`, `unit`, i limiti
+`min`, `max` e `step` per ciascuna misura `neck`, `torso`, `chest` e `length`,
+e un oggetto `pricing` definito secondo la specifica commerciale e il contratto
+API. Questi sono campi da configurare per prodotto, non valori predefiniti del
+modulo. Un configuratore pettorina attivo viene rifiutato se mancano colori,
+immagine, unità, limiti validi o impostazioni tariffarie; una configurazione
+disattivata può essere salvata come bozza incompleta.
 
 `GET /api/catalog?by_slug=nome-prodotto` restituisce anche
 `configurator_active` (booleano, default false) e `configurator_json`
-(stringa, default vuota). Si tratta delle API del modulo, non del Webservice
-nativo `/api/products` di PrestaShop.
+(stringa, default vuota); il discriminante è nel JSON. Si tratta delle API del
+modulo, non del Webservice nativo `/api/products` di PrestaShop.
 
 `POST /api/products/update` accetta i due campi opzionali:
 
@@ -466,8 +477,9 @@ nativo `/api/products` di PrestaShop.
 }
 ```
 
-I campi configuratore omessi mantengono il valore esistente. JSON non valido
-o valori di attivazione diversi da true/false/0/1 restituiscono HTTP 400.
+I campi configuratore omessi mantengono il valore esistente. JSON non valido,
+una configurazione attiva pettorina incompleta o valori di attivazione diversi
+da true/false/0/1 restituiscono HTTP 400.
 Il campo prodotto `active` continua a seguire il comportamento preesistente:
 se omesso, il prodotto viene disattivato. Per mantenerlo pubblicato inviare
 `active: 1`. La risposta include entrambi i valori del configuratore.

@@ -1641,6 +1641,7 @@ class StripeWebhookController extends OrderController
 
         Log::info('Creating order for cart ' . $cartId . ' with customer ID ' . $customerId . ' and guest ID ' . $guestId);
         $cart = $this->orderService->getCartFromId($cartId, $customerId, $guestId);
+        $orderToCreate['cart'] = $cart->toArray();
         $newOrder = OrderEntity::create($orderToCreate, $this->orderService);
 
 

@@ -13,3 +13,4 @@ Il progetto è un microservizio che integra PrestaShop con il marketplace DolceZ
 - [README del progetto](https://github.com/Dolce-Zampa/WebService/blob/master/README.md)
 - [Scheduler](https://github.com/Dolce-Zampa/WebService/blob/master/bin/SCHEDULER.md)
 - [Cache prodotti](https://github.com/Dolce-Zampa/WebService/blob/master/docs/PRODUCT_CACHE.md)
+- [Dati cliente, lingua e scelta degli indirizzi](https://github.com/Dolce-Zampa/WebService/blob/master/docs/customer-source-data.md): dati geografici risolti dalla sorgente, password obbligatoria per gli account e selezione esplicita con più indirizzi.

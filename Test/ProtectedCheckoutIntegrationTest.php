@@ -106,7 +106,8 @@ final class ProtectedCheckoutIntegrationTest extends TestCase
         $body = ['id' => 1, 'id_cart' => 42, 'id_customer' => null, 'id_guest' => 8, 'id_carrier' => 3,
             'id_lang' => 1, 'reference' => '', 'current_state' => 0, 'date_add' => '',
             'total_paid_tax_incl' => 0, 'total_paid_tax_excl' => 0,
-            'delivery_address' => ['id_country' => 10], 'invoice_address' => ['id_country' => 10],
+            'delivery_address' => ['id_country' => 10, 'address1' => 'Via Consegna 1', 'city' => 'Roma'],
+            'invoice_address' => ['id_country' => 10, 'address1' => 'Via Fattura 2', 'city' => 'Milano'],
             'payment_module' => 'webserviceapi', 'purchase_protection' => true,
             'purchase_protection_expected_cents' => $expectedPrice,
             'customer' => ['email' => 'buyer@example.test', 'firstname' => 'Test', 'lastname' => 'Buyer']];

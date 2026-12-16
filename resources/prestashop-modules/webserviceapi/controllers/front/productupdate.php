@@ -38,12 +38,14 @@ class webserviceapiproductupdateModuleFrontController extends MlabFactoryApiBase
             $configurator['configurator_active'] = (bool) $payload['configurator_active'];
         }
         if (array_key_exists('configurator_json', $payload)) {
+            $configurator['configurator_json'] = $payload['configurator_json'];
+        }
+        if (array_key_exists('configurator_active', $payload) || array_key_exists('configurator_json', $payload)) {
             try {
-                $this->module->validateConfiguratorJson($payload['configurator_json']);
+                $this->module->validateConfiguratorJson($configurator['configurator_json'], $configurator['configurator_active']);
             } catch (InvalidArgumentException $exception) {
                 throw new MlabFactoryApiException($exception->getMessage(), 400);
             }
-            $configurator['configurator_json'] = $payload['configurator_json'];
         }
 
         $langId = (int) Configuration::get('PS_LANG_DEFAULT');

@@ -280,6 +280,8 @@ final class CheckoutSnapshotServiceTest extends TestCase
         $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         $db->bootEloquent();
         $db->setAsGlobal();
+        $db->schema()->create('country', function ($t) { $t->integer('id_country'); $t->string('iso_code'); });
+        $db->table('country')->insert(['id_country' => 42, 'iso_code' => 'IT']);
         $db->schema()->create('manufacturer_details', function ($table): void {
             $table->unsignedInteger('id_manufacturer')->primary();
             $table->string('commission');

@@ -20,13 +20,19 @@ final class RequestErrorLoggingTest extends TestCase
         require __DIR__ . '/../config/middleware.php';
 
         $service = $this->createMock(PrestashopServiceInterface::class);
-        $app->get('/api/manufacturers', static function () use ($service): void {
-            CustomerEntity::create([
-                'email' => 'private-customer@example.test',
-                'firstname' => 'Privatefirstname',
-                'lastname' => 'Privatelastname',
-                'delivery_address' => ['address1' => 'Privateaddress'],
-            ], $service);
+        $thrown = null;
+        $app->get('/api/manufacturers', static function () use ($service, &$thrown): void {
+            try {
+                CustomerEntity::create([
+                    'email' => 'private-customer@example.test',
+                    'firstname' => 'Privatefirstname',
+                    'lastname' => 'Privatelastname',
+                    'delivery_address' => ['address1' => 'Privateaddress'],
+                ], $service);
+            } catch (Throwable $error) {
+                $thrown = $error;
+                throw $error;
+            }
         });
         $request = new ServerRequest((new ServerRequestFactory())->createServerRequest(
             'GET', 'https://user:private-password@example.test/api/manufacturers?token=private-query'
@@ -53,8 +59,9 @@ final class RequestErrorLoggingTest extends TestCase
         self::assertSame(InvalidArgumentException::class, $context['exception_type']);
         self::assertSame('GET', $context['incoming_method']);
         self::assertSame('/api/manufacturers', $context['incoming_path']);
-        self::assertSame(realpath(__DIR__ . '/../src/Domain/Entities/CustomerEntity.php'), $context['exception_file']);
-        self::assertGreaterThan(0, $context['exception_line']);
+        self::assertInstanceOf(InvalidArgumentException::class, $thrown);
+        self::assertSame($thrown->getFile(), $context['exception_file']);
+        self::assertSame($thrown->getLine(), $context['exception_line']);
         self::assertNotEmpty($context['stack']);
         self::assertContains(CustomerEntity::class . '->normalizeCustomerPayload', array_column($context['stack'], 'call'));
         foreach ($context['stack'] as $frame) {

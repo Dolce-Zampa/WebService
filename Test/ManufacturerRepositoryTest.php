@@ -100,4 +100,35 @@ final class ManufacturerRepositoryTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $method->invoke($repository, $supplier, $entity);
     }
+
+    public function test_seller_translation_uses_source_or_shop_language_without_overwriting_other_languages(): void
+    {
+        $schema = $this->database->getConnection()->getSchemaBuilder();
+        $schema->create('configuration', function ($t) { $t->string('name'); $t->string('value'); });
+        $schema->create('manufacturer_lang', function ($t) {
+            $t->integer('id_manufacturer'); $t->integer('id_lang');
+            foreach (['description', 'short_description', 'meta_title', 'meta_description'] as $field) {
+                $t->string($field)->nullable();
+            }
+        });
+        $schema->create('supplier_lang', function ($t) { $t->integer('id_supplier'); $t->integer('id_lang'); });
+        $this->database->table('configuration')->insert(['name' => 'PS_LANG_DEFAULT', 'value' => '6']);
+        $this->database->table('manufacturer_lang')->insert(['id_manufacturer' => 1, 'id_lang' => 1, 'description' => 'Original']);
+        $manufacturer = new \PS\Webservice\Domain\Models\PS\Manufacturers\Manufacturer();
+        $manufacturer->id_manufacturer = 1;
+        $supplier = new Supplier();
+        $supplier->id_supplier = 1;
+        $entity = (new ReflectionClass(ManufactureEntity::class))->newInstanceWithoutConstructor();
+        $repository = new ManufacturerRepository($this->database);
+        $language = new ReflectionMethod(ManufacturerRepository::class, 'resolveLanguage');
+        foreach ([['id_lang' => 4, 'description' => 'First'], ['id_lang' => 4, 'description' => 'Updated'], ['description' => 'Default']] as $fields) {
+            (new ReflectionProperty(ManufactureEntity::class, 'data'))->setValue($entity, $fields);
+            (new ReflectionMethod(ManufacturerRepository::class, 'createOrUpdateManufacturerLang'))->invoke($repository, $manufacturer, $entity);
+            (new ReflectionMethod(ManufacturerRepository::class, 'createOrUpdateSupplierLang'))->invoke($repository, $supplier, ['id_lang' => $language->invoke($repository, $entity)]);
+        }
+        self::assertSame('Original', $this->database->table('manufacturer_lang')->where('id_lang', 1)->value('description'));
+        self::assertSame('Updated', $this->database->table('manufacturer_lang')->where('id_lang', 4)->value('description'));
+        self::assertSame('Default', $this->database->table('manufacturer_lang')->where('id_lang', 6)->value('description'));
+        self::assertSame([4, 6], $this->database->table('supplier_lang')->orderBy('id_lang')->pluck('id_lang')->all());
+    }
 }

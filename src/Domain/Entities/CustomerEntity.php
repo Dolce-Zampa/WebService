@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PS\Webservice\Domain\Entities;
 
 use PS\Webservice\Domain\Models\PS\State;
+use PS\Webservice\Domain\Models\PS\Country;
 use PS\Webservice\Domain\ObjectInterface;
 use PS\Webservice\Service\PS\PrestashopServiceInterface;
 use PS\Webservice\Traits\UuidGenerator;
@@ -79,29 +80,20 @@ class CustomerEntity implements ObjectInterface
             }
         }
 
-        $deliveryAddress = $customer['delivery_address'] ?? null;
-        $phone = $customer['phone'] ?? null;
-        if (!is_string($phone) || trim($phone) === '') {
-            $phone = is_array($deliveryAddress)
-                ? ($deliveryAddress['phone_mobile'] ?? $deliveryAddress['phone'] ?? null)
-                : null;
+        foreach (['delivery_address', 'invoice_address'] as $field) {
+            if (isset($customer[$field]) && !is_array($customer[$field])) {
+                throw new \InvalidArgumentException("Customer {$field} must be an object");
+            }
         }
-        $countryId = is_array($deliveryAddress)
-            && isset($deliveryAddress['id_country'])
-            && is_numeric($deliveryAddress['id_country'])
-            && (int) $deliveryAddress['id_country'] > 0
-            ? (int) $deliveryAddress['id_country']
-            : null;
-        $country = is_array($deliveryAddress) ? ($deliveryAddress['country'] ?? null) : null;
-        if (is_array($deliveryAddress) && $countryId === null && (!is_string($country) || trim($country) === '')) {
-            throw new \InvalidArgumentException('Address country is required');
-        }
+        $deliveryAddress = $customer['delivery_address'] ?? [];
+        $phone = self::firstPhone($customer['phone'] ?? null, $customer['phone_mobile'] ?? null,
+            $deliveryAddress['phone_mobile'] ?? null, $deliveryAddress['phone'] ?? null);
         $normalized = [
             'email' => (string) ($customer['email'] ?? ''),
             'password' => $customer['password'] ?? null,
             'firstname' => (string) ($customer['firstname'] ?? ''),
             'lastname' => (string) ($customer['lastname'] ?? ''),
-            'phone' => is_string($phone) ? $phone : '',
+            'phone' => $phone,
             'newsletter' => (bool) ($customer['newsletter'] ?? false),
         ];
 
@@ -109,9 +101,13 @@ class CustomerEntity implements ObjectInterface
             $normalized['id'] = $customer['id'];
         }
         if (isset($customer['id_lang'])) {
-            $normalized['id_lang'] = (int) $customer['id_lang'];
+            $idLang = filter_var($customer['id_lang'], FILTER_VALIDATE_INT);
+            if ($idLang === false || $idLang <= 0) {
+                throw new \InvalidArgumentException('Customer language must be a positive integer');
+            }
+            $normalized['id_lang'] = $idLang;
         }
-        foreach (['sub', 'birthday', 'is_seller', 'id_gender', 'newsletter_date_add'] as $field) {
+        foreach (['uuid', 'sub', 'birthday', 'is_seller', 'id_gender', 'newsletter_date_add'] as $field) {
             if (array_key_exists($field, $customer)) {
                 $normalized[$field] = $customer[$field];
             }
@@ -136,30 +132,47 @@ class CustomerEntity implements ObjectInterface
      */
     private function normalizeDeliveryAddress(array $deliveryAddress, ?string $fallbackPhone = null): array
     {
-        $countryId = isset($deliveryAddress['id_country'])
-            && is_numeric($deliveryAddress['id_country'])
-            && (int) $deliveryAddress['id_country'] > 0
-            ? (int) $deliveryAddress['id_country']
-            : 10;
+        $countryId = Country::resolveId($deliveryAddress);
+        foreach (['address1', 'city'] as $field) {
+            if (!is_string($deliveryAddress[$field] ?? null) || trim($deliveryAddress[$field]) === '') {
+                throw new \InvalidArgumentException("Address {$field} is required");
+            }
+        }
 
         $normalized = [
             'alias' => (string) ($deliveryAddress['alias'] ?? 'home'),
-            'firstname' => (string) ($this->data['firstname'] ?? ''),
-            'lastname' => (string) ($this->data['lastname'] ?? ''),
+            'firstname' => (string) ($deliveryAddress['firstname'] ?? $this->data['firstname'] ?? ''),
+            'lastname' => (string) ($deliveryAddress['lastname'] ?? $this->data['lastname'] ?? ''),
             'address1' => (string) trim(str_replace("\xc2\xa0", ' ', str_replace(',', ' ', (string) ($deliveryAddress['address1'] ?? '')))),
             'city' => (string) ($deliveryAddress['city'] ?? ''),
             'postcode' => (string) ($deliveryAddress['postcode'] ?? ''),
             'id_country' => $countryId,
-            'phone_mobile' => (string) ($deliveryAddress['phone_mobile'] ?? $deliveryAddress['phone'] ?? $fallbackPhone ?? ''),
+            'phone_mobile' => self::firstPhone($deliveryAddress['phone_mobile'] ?? null, $deliveryAddress['phone'] ?? null, $fallbackPhone),
+            'phone' => self::firstPhone($deliveryAddress['phone'] ?? null),
             'id_state' => $this->resolveStateId($deliveryAddress, $countryId),
         ];
-        foreach (['address2', 'state', 'country'] as $field) {
+        foreach (['address2', 'state', 'country', 'company', 'vat_number', 'dni'] as $field) {
             if (isset($deliveryAddress[$field]) && is_string($deliveryAddress[$field])) {
                 $normalized[$field] = $deliveryAddress[$field];
             }
         }
 
+        foreach (['id', 'id_address'] as $field) {
+            if (isset($deliveryAddress[$field])) {
+                $normalized[$field] = $deliveryAddress[$field];
+            }
+        }
         return $normalized;
+    }
+
+    private static function firstPhone(mixed ...$phones): string
+    {
+        foreach ($phones as $phone) {
+            if (is_string($phone) && trim($phone) !== '') {
+                return trim($phone);
+            }
+        }
+        return '';
     }
 
     /**
@@ -168,28 +181,28 @@ class CustomerEntity implements ObjectInterface
      */
     private function resolveStateId(array $address, int $countryId): int
     {
-        if (isset($address['id_state']) && is_numeric($address['id_state']) && (int) $address['id_state'] > 0) {
-            return (int) $address['id_state'];
-        }
-
+        $id = $address['id_state'] ?? null;
         $state = trim((string) ($address['state'] ?? ''));
-        if ($state === '' || $countryId <= 0) {
+        if (($id === null || $id === 0 || $id === '0') && $state === '') {
             return 0;
         }
-
-        try {
-            $idState = State::query()
-                ->where('id_country', $countryId)
-                ->where(function ($query) use ($state) {
-                    $query->where('iso_code', strtoupper($state))
-                        ->orWhere('name', $state);
-                })
-                ->value('id_state');
-
-            return is_numeric($idState) && (int) $idState > 0 ? (int) $idState : 0;
-        } catch (\Throwable) {
-            return 0;
+        $query = State::query()->where('id_country', $countryId);
+        if ($id !== null && $id !== 0 && $id !== '0') {
+            $validId = filter_var($id, FILTER_VALIDATE_INT);
+            if ($validId === false || $validId <= 0) {
+                throw new \InvalidArgumentException('State ID must be a positive integer');
+            }
+            $query->where('id_state', $validId);
+        } else {
+            $query->where(function ($query) use ($state) {
+                $query->where('iso_code', strtoupper($state))->orWhere('name', $state);
+            });
         }
+        $ids = $query->pluck('id_state');
+        if ($ids->count() !== 1) {
+            throw new \InvalidArgumentException('Address state does not match the supplied country');
+        }
+        return (int) $ids->first();
     }
 
     public function generatePayload(): \PS\Webservice\Domain\Object\PayloadServiceData
