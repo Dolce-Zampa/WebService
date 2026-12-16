@@ -11,9 +11,20 @@ $errorMiddleware = $app->addErrorMiddleware(true, true, true, $logger);
 $errorMiddleware->setDefaultErrorHandler(function (\Slim\Http\ServerRequest $request, Throwable $e) use ($logger, $app) {
 
     $procId = uniqid();
+    // Whitelist frame metadata: exception messages, objects and arguments can contain personal data or credentials.
+    $stack = array_map(static fn (array $frame): array => array_filter([
+        'call' => ($frame['class'] ?? '') . ($frame['type'] ?? '') . ($frame['function'] ?? ''),
+        'file' => $frame['file'] ?? null,
+        'line' => $frame['line'] ?? null,
+    ], static fn ($value): bool => $value !== null), array_slice($e->getTrace(), 0, 40));
     $logger->error('Unhandled request error', [
         'exception_type' => get_class($e),
         'procid' => $procId,
+        'incoming_method' => $request->getMethod(),
+        'incoming_path' => $request->getUri()->getPath(),
+        'exception_file' => $e->getFile(),
+        'exception_line' => $e->getLine(),
+        'stack' => $stack,
     ]);
 
     $statusError = [

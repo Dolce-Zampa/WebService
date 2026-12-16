@@ -422,6 +422,13 @@ final class StripeConnectService
             if ($orderId < 1 || $sellerId < 1 || $paymentCents < 1) {
                 throw new \InvalidArgumentException('Dati del trasferimento non validi.');
             }
+            $sellers = $this->db->table('order_detail as detail')
+                ->join('product', 'product.id_product', '=', 'detail.product_id')
+                ->where('detail.id_order', $orderId)->distinct()->pluck('product.id_manufacturer');
+            if ($sellers->count() > 1 || $this->db->table(self::TRANSFERS)
+                ->where('stripe_payment_intent_id', $paymentIntentId)->where('manufacturer_id', '!=', $sellerId)->exists()) {
+                throw new \RuntimeException('Per un ordine con più artigiani specificare la quota esatta con --seller-cents.');
+            }
             $order = $this->db->table('orders')->where('id_order', $orderId)
                 ->select(['total_paid_tax_incl', 'total_shipping_tax_incl'])->first();
             if ($order === null || $order->total_paid_tax_incl === null || $order->total_shipping_tax_incl === null
@@ -463,16 +470,8 @@ final class StripeConnectService
             || $paymentCents < 1 || $sellerCents < 1 || $sellerCents > $paymentCents) {
             throw new \InvalidArgumentException('Dati del trasferimento non validi.');
         }
-        $key = ($initial ? 'connect:manual-initial:' : 'connect:manual-supplement:') . hash('sha256', $paymentIntentId);
-        $existing = $this->db->table(self::TRANSFERS)->where('idempotency_key', $key)->first();
-        if ($existing !== null && ((int) $existing->order_id !== $orderId
-            || (int) $existing->manufacturer_id !== $sellerId || (int) $existing->original_amount !== $sellerCents)) {
-            throw new \RuntimeException('Il pagamento è già associato a un supplemento con dati diversi.');
-        }
-        if ($existing === null && ($this->db->table(self::TRANSFERS)->where('stripe_payment_intent_id', $paymentIntentId)->exists()
-            || $this->db->table(self::ALLOCATION_JOBS)->where('stripe_payment_intent_id', $paymentIntentId)->exists())) {
-            throw new \RuntimeException('Il pagamento è già presente in un altro flusso Connect.');
-        }
+        $state = $this->manualPaymentTransferState($orderId, $sellerId, $paymentIntentId, $paymentCents, $sellerCents, $initial);
+        $existing = $state['existing'];
         $original = $this->db->table(self::TRANSFERS)->where('order_id', $orderId)
             ->where('manufacturer_id', $sellerId)->where('status', 'paid')
             ->where('stripe_payment_intent_id', '!=', $paymentIntentId)->orderBy('id')->first();
@@ -509,40 +508,103 @@ final class StripeConnectService
         $result = ['order_id' => $orderId, 'seller_id' => $sellerId, 'payment_intent' => $paymentIntentId,
             'charge' => $chargeId, 'account' => (string) $account->stripe_account_id,
             'payment_cents' => $paymentCents, 'seller_cents' => $sellerCents, 'transfer_group' => $group,
+            'allocated_cents' => $state['allocated_cents'], 'remaining_cents' => $paymentCents - $state['allocated_cents'],
             'status' => $existing === null ? 'preview' : (string) $existing->status];
         if (!$execute) {
             return $result;
         }
+
+        // The first allocation keeps the legacy payment-only key. Its unique
+        // index arbitrates concurrent first claims; its row then serializes
+        // all later seller claims for this payment, across orders as well.
+        // Commit each reservation before contacting Stripe, so even an
+        // ambiguous response consumes its share of the available amount.
+        $prefix = $initial ? 'connect:manual-initial:' : 'connect:manual-supplement:';
+        $rootKey = $prefix . hash('sha256', $paymentIntentId);
+        try {
+            $state = $this->db->getConnection()->transaction(function () use ($orderId, $sellerId, $paymentIntentId, $paymentCents, $sellerCents, $initial, $rootKey, $account, $chargeId, $group): array {
+                $this->db->table(self::TRANSFERS)->where('idempotency_key', $rootKey)->lockForUpdate()->first();
+                $state = $this->manualPaymentTransferState($orderId, $sellerId, $paymentIntentId, $paymentCents, $sellerCents, $initial, true);
+                if ($state['existing'] === null) {
+                    $now = gmdate('Y-m-d H:i:s');
+                    $this->db->table(self::TRANSFERS)->insert([
+                        'order_id' => $orderId, 'manufacturer_id' => $sellerId, 'stripe_account_id' => (string) $account->stripe_account_id,
+                        'stripe_payment_intent_id' => $paymentIntentId, 'stripe_charge_id' => $chargeId, 'stripe_transfer_id' => null,
+                        'transfer_group' => $group, 'idempotency_key' => $state['key'], 'amount' => $sellerCents, 'original_amount' => $sellerCents,
+                        'currency' => 'EUR', 'status' => 'manual_review', 'failure_code' => 'manual_transfer_in_progress',
+                        'created_at' => $now, 'updated_at' => $now,
+                    ]);
+                }
+                return $state;
+            }, 3);
+        } catch (QueryException $exception) {
+            throw new \RuntimeException('Quota già registrata o impossibile da registrare; verificare prima di riprovare.', 0, $exception);
+        }
+        $existing = $state['existing'];
+        $result['allocated_cents'] = $state['allocated_cents'];
+        $result['remaining_cents'] = $paymentCents - $state['allocated_cents'];
         if ($existing !== null) {
+            if ((string) $existing->stripe_account_id !== (string) $account->stripe_account_id) {
+                throw new \RuntimeException('Il conto Connect è cambiato: riconciliare il trasferimento prima di proseguire.');
+            }
             if ((string) $existing->status !== 'paid' || (string) $existing->stripe_charge_id !== $chargeId) {
-                throw new \RuntimeException('Supplemento già registrato in manual_review: riconciliare in Stripe prima di intervenire.');
+                throw new \RuntimeException('Quota già registrata in manual_review: riconciliare in Stripe prima di intervenire.');
             }
             $transferId = $this->stripeId($existing->stripe_transfer_id ?? null, 'transfer');
             $transfer = $this->stripe->transfers->retrieve($transferId, []);
             $this->recordTransfer($orderId, ['manufacturer_id' => $sellerId, 'amount' => $sellerCents], $account, $transfer, $paymentIntentId, $this->now(), 'EUR');
+            $result['status'] = 'paid';
             $result['transfer_id'] = $transferId;
             return $result;
         }
 
-        // A durable manual-review claim blocks both parallel attempts and the
-        // automatic retry worker when Stripe's response is ambiguous.
-        $now = gmdate('Y-m-d H:i:s');
-        try {
-            $this->db->table(self::TRANSFERS)->insert([
-                'order_id' => $orderId, 'manufacturer_id' => $sellerId, 'stripe_account_id' => (string) $account->stripe_account_id,
-                'stripe_payment_intent_id' => $paymentIntentId, 'stripe_charge_id' => $chargeId, 'stripe_transfer_id' => null,
-                'transfer_group' => $group, 'idempotency_key' => $key, 'amount' => $sellerCents, 'original_amount' => $sellerCents,
-                'currency' => 'EUR', 'status' => 'manual_review', 'failure_code' => 'manual_transfer_in_progress',
-                'created_at' => $now, 'updated_at' => $now,
-            ]);
-        } catch (QueryException $exception) {
-            throw new \RuntimeException('Supplemento già registrato o impossibile da registrare; verificare prima di riprovare.', 0, $exception);
-        }
-        $pending = $this->db->table(self::TRANSFERS)->where('idempotency_key', $key)->first();
+        $pending = $this->db->table(self::TRANSFERS)->where('idempotency_key', $state['key'])->first();
         $this->transferPending($pending, $account, $this->now());
         $result['status'] = 'paid';
-        $result['transfer_id'] = (string) $this->db->table(self::TRANSFERS)->where('idempotency_key', $key)->value('stripe_transfer_id');
+        $result['transfer_id'] = (string) $this->db->table(self::TRANSFERS)->where('idempotency_key', $state['key'])->value('stripe_transfer_id');
         return $result;
+    }
+
+    /** @return array{existing: ?object, key: string, allocated_cents: int} */
+    private function manualPaymentTransferState(int $orderId, int $sellerId, string $paymentIntentId, int $paymentCents, int $sellerCents, bool $initial, bool $lock = false): array
+    {
+        if ($this->db->table(self::ALLOCATION_JOBS)->where('stripe_payment_intent_id', $paymentIntentId)->exists()) {
+            throw new \RuntimeException('Il pagamento è già presente in un altro flusso Connect.');
+        }
+        $prefix = $initial ? 'connect:manual-initial:' : 'connect:manual-supplement:';
+        $rootKey = $prefix . hash('sha256', $paymentIntentId);
+        $query = $this->db->table(self::TRANSFERS)->where('stripe_payment_intent_id', $paymentIntentId);
+        $rows = ($lock ? $query->lockForUpdate() : $query)->get();
+        $existing = null;
+        $allocated = 0;
+        foreach ($rows as $row) {
+            $sellerKey = $prefix . hash('sha256', $paymentIntentId . ':' . $row->manufacturer_id);
+            if (!in_array((string) $row->idempotency_key, [$rootKey, $sellerKey], true)) {
+                throw new \RuntimeException('Il pagamento è già presente in un altro flusso Connect.');
+            }
+            if ((int) $row->order_id !== $orderId || strtoupper((string) $row->currency) !== 'EUR') {
+                throw new \RuntimeException('Il pagamento è già associato a un ordine o una valuta diversi.');
+            }
+            if ((int) $row->manufacturer_id === $sellerId) {
+                if ($existing !== null || (int) $row->original_amount !== $sellerCents) {
+                    throw new \RuntimeException('Il pagamento è già associato a questo artigiano con dati diversi.');
+                }
+                $existing = $row;
+            }
+            // Never free a reservation after a failure or reversal without
+            // reconciliation of the payment and its original allocations.
+            $allocated += (int) $row->original_amount;
+        }
+        if ($rows->isNotEmpty() && !$rows->contains('idempotency_key', $rootKey)) {
+            throw new \RuntimeException('Associazione iniziale del pagamento mancante: riconciliare prima di procedere.');
+        }
+        $allocated += $existing === null ? $sellerCents : 0;
+        if ($allocated > $paymentCents) {
+            throw new \RuntimeException('La somma delle quote artigiani supera il totale del pagamento.');
+        }
+        return ['existing' => $existing, 'key' => $existing?->idempotency_key
+            ?? ($rows->isEmpty() ? $rootKey : $prefix . hash('sha256', $paymentIntentId . ':' . $sellerId)),
+            'allocated_cents' => $allocated];
     }
 
     /**

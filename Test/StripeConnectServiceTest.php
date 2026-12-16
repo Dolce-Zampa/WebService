@@ -722,6 +722,284 @@ final class StripeConnectServiceTest extends TestCase
         self::assertCount(4, $transfers->calls);
     }
 
+    /**
+     * @dataProvider manualPaymentFlows
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_manual_payment_can_be_split_between_sellers_without_repeating_legacy_transfers(bool $initial, bool $legacy): void
+    {
+        [$service, $db, $transfers] = $this->manualTransferFixture($initial);
+        $prefix = $initial ? 'connect:manual-initial:' : 'connect:manual-supplement:';
+        $rootKey = $prefix . hash('sha256', 'pi_manual');
+        if ($legacy) {
+            $db->table('stripe_connect_transfers')->insert([
+                'order_id' => 42, 'manufacturer_id' => 4, 'stripe_account_id' => 'acct_seller_4',
+                'stripe_payment_intent_id' => 'pi_manual', 'stripe_charge_id' => 'ch_manual', 'stripe_transfer_id' => 'tr_legacy',
+                'transfer_group' => $initial ? 'manual_pi_manual' : 'dz_cart_11', 'idempotency_key' => $rootKey,
+                'amount' => 9500, 'original_amount' => 9500, 'currency' => 'EUR', 'status' => 'paid',
+                'created_at' => '2026-12-04 09:00:00', 'updated_at' => '2026-12-04 09:00:00',
+            ]);
+        }
+        $method = $initial ? 'manualInitialTransfer' : 'manualSupplementTransfer';
+        self::assertSame($legacy ? 'paid' : 'preview', $service->$method(42, 4, 'pi_manual', 20000, 9500, false)['status']);
+        self::assertCount(0, $transfers->calls);
+        $first = $service->$method(42, 4, 'pi_manual', 20000, 9500, true);
+        self::assertSame($legacy ? 'tr_legacy' : 'tr_manual_1', $first['transfer_id']);
+        self::assertSame($rootKey, $db->table('stripe_connect_transfers')->where('stripe_payment_intent_id', 'pi_manual')->value('idempotency_key'));
+        $preview = $service->$method(42, 7, 'pi_manual', 20000, 5500, false);
+        self::assertSame(15000, $preview['allocated_cents']);
+        self::assertSame(5000, $preview['remaining_cents']);
+        self::assertSame('preview', $preview['status']);
+        $second = $service->$method(42, 7, 'pi_manual', 20000, 5500, true);
+        self::assertSame('paid', $second['status']);
+        self::assertSame(5000, $second['remaining_cents']);
+        self::assertCount($legacy ? 1 : 2, $transfers->calls);
+        $last = $transfers->calls[count($transfers->calls) - 1];
+        self::assertSame('ch_manual', $last[0]['source_transaction']);
+        self::assertSame('acct_seller_7', $last[0]['destination']);
+        self::assertSame(5500, $last[0]['amount']);
+        self::assertSame($prefix . hash('sha256', 'pi_manual:7'), $last[1]['idempotency_key']);
+        self::assertSame($first['transfer_id'], $service->$method(42, 4, 'pi_manual', 20000, 9500, true)['transfer_id']);
+        self::assertSame($second['transfer_id'], $service->$method(42, 7, 'pi_manual', 20000, 5500, true)['transfer_id']);
+        self::assertCount($legacy ? 1 : 2, $transfers->calls);
+        self::assertSame(2, $db->table('stripe_connect_transfers')->where('stripe_payment_intent_id', 'pi_manual')->count());
+        try {
+            $service->$method(42, 4, 'pi_manual', 20000, 9600, true);
+            self::fail('An existing seller allocation must remain immutable.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('dati diversi', $exception->getMessage());
+        }
+        self::assertCount($legacy ? 1 : 2, $transfers->calls);
+    }
+
+    public static function manualPaymentFlows(): array
+    {
+        return ['initial' => [true, false], 'legacy initial' => [true, true],
+            'supplement' => [false, false], 'legacy supplement' => [false, true]];
+    }
+
+    /**
+     * @dataProvider manualPaymentKinds
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_manual_seller_allocations_cannot_exceed_payment_or_switch_order_or_flow(bool $initial): void
+    {
+        [$service, $db, $transfers] = $this->manualTransferFixture($initial);
+        $method = $initial ? 'manualInitialTransfer' : 'manualSupplementTransfer';
+        $service->$method(42, 4, 'pi_manual', 20000, 9500, true);
+        foreach ([false, true] as $execute) {
+            try {
+                $service->$method(42, 7, 'pi_manual', 20000, 11000, $execute);
+                self::fail('Combined seller allocations must not exceed the payment.');
+            } catch (\RuntimeException $exception) {
+                self::assertStringContainsString('supera il totale', $exception->getMessage());
+            }
+        }
+        try {
+            $service->$method(43, 7, 'pi_manual', 20000, 5500, true);
+            self::fail('One payment cannot be associated with another order.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('ordine', $exception->getMessage());
+        }
+        $otherMethod = $initial ? 'manualSupplementTransfer' : 'manualInitialTransfer';
+        try {
+            $service->$otherMethod(42, 7, 'pi_manual', 20000, 5500, true);
+            self::fail('Manual payment flows cannot be mixed.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('altro flusso', $exception->getMessage());
+        }
+        self::assertCount(1, $transfers->calls);
+        $result = $service->$method(42, 7, 'pi_manual', 20000, 10500, true);
+        self::assertSame(0, $result['remaining_cents']);
+        self::assertSame(20000, $result['allocated_cents']);
+        self::assertCount(2, $transfers->calls);
+    }
+
+    public static function manualPaymentKinds(): array
+    {
+        return ['initial' => [true], 'supplement' => [false]];
+    }
+
+    /**
+     * @dataProvider manualPaymentKinds
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_ambiguous_manual_transfer_reserves_its_original_share_and_is_not_repeated(bool $initial): void
+    {
+        [$service, $db, $transfers] = $this->manualTransferFixture($initial);
+        $method = $initial ? 'manualInitialTransfer' : 'manualSupplementTransfer';
+        $transfers->fail = true;
+        try {
+            $service->$method(42, 4, 'pi_manual', 20000, 9500, true);
+            self::fail('A Stripe timeout must be surfaced.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Timeout contacting Stripe', $exception->getMessage());
+        }
+        self::assertSame('manual_review', $db->table('stripe_connect_transfers')->where('stripe_payment_intent_id', 'pi_manual')->value('status'));
+        $transfers->fail = false;
+        try {
+            $service->$method(42, 4, 'pi_manual', 20000, 9500, true);
+            self::fail('An ambiguous allocation must not be sent again.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('manual_review', $exception->getMessage());
+        }
+        // A reversal/reduction of amount must not silently release its original reservation.
+        $db->table('stripe_connect_transfers')->where('stripe_payment_intent_id', 'pi_manual')->update(['amount' => 4000]);
+        try {
+            $service->$method(42, 7, 'pi_manual', 20000, 11000, true);
+            self::fail('Ambiguous original amounts still count toward the payment limit.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('supera il totale', $exception->getMessage());
+        }
+        self::assertCount(1, $transfers->calls);
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_manual_capacity_is_rechecked_when_another_seller_claims_during_stripe_lookup(): void
+    {
+        [$service, $db, $transfers, $intents] = $this->manualTransferFixture(true);
+        $service->manualInitialTransfer(42, 4, 'pi_manual', 20000, 9500, true);
+        $intents->beforeRetrieve = static function () use ($service): void {
+            $service->manualInitialTransfer(42, 9, 'pi_manual', 20000, 10500, true);
+        };
+        try {
+            $service->manualInitialTransfer(42, 7, 'pi_manual', 20000, 5500, true);
+            self::fail('Execution must recheck reservations made after its initial read.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('supera il totale', $exception->getMessage());
+        }
+        self::assertCount(2, $transfers->calls);
+        self::assertSame(20000, (int) $db->table('stripe_connect_transfers')->where('stripe_payment_intent_id', 'pi_manual')->sum('original_amount'));
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_first_manual_claim_is_reused_if_another_seller_registers_first(): void
+    {
+        [$service, $db, $transfers, $intents] = $this->manualTransferFixture(true);
+        $intents->beforeRetrieve = static function () use ($service): void {
+            $service->manualInitialTransfer(42, 7, 'pi_manual', 20000, 5500, true);
+        };
+        $result = $service->manualInitialTransfer(42, 4, 'pi_manual', 20000, 9500, true);
+        self::assertSame('paid', $result['status']);
+        self::assertSame(5000, $result['remaining_cents']);
+        self::assertCount(2, $transfers->calls);
+        self::assertSame('connect:manual-initial:' . hash('sha256', 'pi_manual'), $transfers->calls[0][1]['idempotency_key']);
+        self::assertSame('connect:manual-initial:' . hash('sha256', 'pi_manual:4'), $transfers->calls[1][1]['idempotency_key']);
+        self::assertSame(2, $db->table('stripe_connect_transfers')->where('stripe_payment_intent_id', 'pi_manual')->count());
+    }
+
+    /**
+     * @dataProvider manualPaymentKinds
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_manual_split_still_rejects_an_automatic_checkout_allocation(bool $initial): void
+    {
+        [$service, $db, $transfers] = $this->manualTransferFixture($initial);
+        $this->paidTransfer($db, 42, 12, 1000, 'tr_checkout');
+        $db->table('stripe_connect_transfers')->where('manufacturer_id', 12)->update([
+            'stripe_payment_intent_id' => 'pi_manual',
+            'idempotency_key' => 'connect:transfer:' . hash('sha256', 'pi_manual:12'),
+        ]);
+        $method = $initial ? 'manualInitialTransfer' : 'manualSupplementTransfer';
+        try {
+            $service->$method(42, 4, 'pi_manual', 20000, 9500, true);
+            self::fail('An automatic allocation must not be mixed with manual seller shares.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('altro flusso', $exception->getMessage());
+        }
+        self::assertCount(0, $transfers->calls);
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_manual_initial_requires_explicit_shares_for_a_multi_seller_order(): void
+    {
+        [$service, $db, $transfers] = $this->manualTransferFixture(true);
+        $db->table('product')->insert([['id_product' => 1, 'id_manufacturer' => 4], ['id_product' => 2, 'id_manufacturer' => 7]]);
+        $db->table('order_detail')->insert([['id_order' => 42, 'product_id' => 1, 'total_price_tax_incl' => 100],
+            ['id_order' => 42, 'product_id' => 2, 'total_price_tax_incl' => 100]]);
+        try {
+            $service->manualInitialTransfer(42, 4, 'pi_manual', 20000, null, false);
+            self::fail('The automatic calculation must not allocate the whole order to one seller.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('--seller-cents', $exception->getMessage());
+        }
+        self::assertCount(0, $transfers->calls);
+    }
+
+    private function manualTransferFixture(bool $initial): array
+    {
+        $_ENV['STRIPE_PAYMENT_FLOW'] = 'connect';
+        $_ENV['STRIPE_CONNECT_ENABLED'] = 'true';
+        $db = new Manager(new \Illuminate\Container\Container());
+        $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $db->setAsGlobal();
+        $db->bootEloquent();
+        $this->createTransferTables($db);
+        $db->table('orders')->insert([['id_order' => 42, 'total_shipping_tax_incl' => 0], ['id_order' => 43, 'total_shipping_tax_incl' => 0]]);
+        foreach ([4, 7, 9] as $sellerId) {
+            $db->table('stripe_connect_accounts')->insert([
+                'manufacturer_id' => $sellerId, 'stripe_account_id' => 'acct_seller_' . $sellerId, 'account_type' => 'express',
+                'country' => 'IT', 'details_submitted' => true, 'charges_enabled' => true, 'payouts_enabled' => true,
+                'transfers_enabled' => true, 'created_at' => '2026-12-04 09:00:00', 'updated_at' => '2026-12-04 09:00:00',
+            ]);
+            if (!$initial) $this->paidTransfer($db, 42, $sellerId, 1000, 'tr_original_' . $sellerId);
+        }
+        $intents = new class {
+            public ?\Closure $beforeRetrieve = null;
+            public function retrieve(string $id, array $params): \Stripe\PaymentIntent
+            {
+                $callback = $this->beforeRetrieve;
+                $this->beforeRetrieve = null;
+                if ($callback !== null) $callback();
+                return \Stripe\PaymentIntent::constructFrom(['id' => $id, 'status' => 'succeeded', 'currency' => 'eur',
+                    'amount_received' => 20000, 'latest_charge' => ['id' => 'ch_manual', 'object' => 'charge',
+                        'status' => 'succeeded', 'amount_captured' => 20000, 'amount_refunded' => 0, 'transfer_data' => null]]);
+            }
+        };
+        $accounts = new class {
+            public function retrieve(string $id, array $params): \Stripe\Account
+            {
+                return \Stripe\Account::constructFrom(['id' => $id, 'type' => 'express', 'country' => 'IT',
+                    'details_submitted' => true, 'charges_enabled' => true, 'payouts_enabled' => true,
+                    'capabilities' => ['transfers' => 'active'], 'requirements' => ['currently_due' => []]]);
+            }
+        };
+        $transfers = new class {
+            public array $calls = [];
+            public bool $fail = false;
+            public function create(array $params, array $options): \Stripe\Transfer
+            {
+                $this->calls[] = [$params, $options];
+                if ($this->fail) throw new \RuntimeException('Timeout contacting Stripe');
+                return \Stripe\Transfer::constructFrom(['id' => 'tr_manual_' . count($this->calls)]);
+            }
+            public function retrieve(string $id, array $params): \Stripe\Transfer
+            {
+                return \Stripe\Transfer::constructFrom(['id' => $id]);
+            }
+        };
+        $stripe = new class($intents, $transfers, $accounts) extends \Stripe\StripeClient {
+            public function __construct(private object $intents, private object $transfers, private object $accounts) { parent::__construct('sk_test_123'); }
+            public function getService($name) {
+                return match ($name) { 'paymentIntents' => $this->intents, 'transfers' => $this->transfers, 'accounts' => $this->accounts, default => parent::getService($name) };
+            }
+        };
+        return [new StripeConnectService($db, null, $stripe), $db, $transfers, $intents];
+    }
+
     private function createTransferTables(Manager $db): void
     {
         foreach (['orders', 'order_detail', 'product', 'manufacturer_details', 'stripe_connect_transfer_jobs', 'stripe_connect_transfer_reversals', 'stripe_connect_transfers', 'stripe_connect_accounts'] as $table) {
