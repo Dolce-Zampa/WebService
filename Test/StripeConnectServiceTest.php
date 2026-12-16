@@ -780,6 +780,50 @@ final class StripeConnectServiceTest extends TestCase
     }
 
     /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_manual_supplement_keeps_the_group_already_assigned_to_its_charge(): void
+    {
+        [$service, $db, $transfers, $intents] = $this->manualTransferFixture(false);
+        $intents->transferGroup = 'supplement_charge_group';
+
+        $first = $service->manualSupplementTransfer(42, 4, 'pi_manual', 20000, 9500, true);
+        $second = $service->manualSupplementTransfer(42, 7, 'pi_manual', 20000, 5500, true);
+
+        self::assertSame('supplement_charge_group', $first['transfer_group']);
+        self::assertSame('supplement_charge_group', $second['transfer_group']);
+        self::assertCount(2, $transfers->calls);
+        foreach ($transfers->calls as [$params]) {
+            self::assertSame('supplement_charge_group', $params['transfer_group']);
+            self::assertSame('ch_manual', $params['source_transaction']);
+        }
+        self::assertSame(['dz_cart_11'], $db->table('stripe_connect_transfers')
+            ->where('stripe_payment_intent_id', '!=', 'pi_manual')->distinct()->pluck('transfer_group')->all());
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_ungrouped_supplement_reuses_the_group_reserved_by_a_competing_seller(): void
+    {
+        [$service, $db, $transfers, $intents] = $this->manualTransferFixture(false);
+        $db->table('stripe_connect_transfers')->where('manufacturer_id', 7)->update(['transfer_group' => 'dz_cart_12']);
+        $intents->beforeRetrieve = static function () use ($service): void {
+            $service->manualSupplementTransfer(42, 7, 'pi_manual', 20000, 5500, true);
+        };
+
+        $result = $service->manualSupplementTransfer(42, 4, 'pi_manual', 20000, 9500, true);
+
+        self::assertSame('dz_cart_12', $result['transfer_group']);
+        self::assertCount(2, $transfers->calls);
+        self::assertSame(['dz_cart_12', 'dz_cart_12'], array_map(static fn (array $call): string => $call[0]['transfer_group'], $transfers->calls));
+        self::assertSame(['dz_cart_12'], $db->table('stripe_connect_transfers')
+            ->where('stripe_payment_intent_id', 'pi_manual')->distinct()->pluck('transfer_group')->all());
+    }
+
+    /**
      * @dataProvider manualPaymentKinds
      * @runInSeparateProcess
      * @preserveGlobalState disabled
@@ -959,6 +1003,7 @@ final class StripeConnectServiceTest extends TestCase
         }
         $intents = new class {
             public ?\Closure $beforeRetrieve = null;
+            public ?string $transferGroup = null;
             public function retrieve(string $id, array $params): \Stripe\PaymentIntent
             {
                 $callback = $this->beforeRetrieve;
@@ -966,7 +1011,8 @@ final class StripeConnectServiceTest extends TestCase
                 if ($callback !== null) $callback();
                 return \Stripe\PaymentIntent::constructFrom(['id' => $id, 'status' => 'succeeded', 'currency' => 'eur',
                     'amount_received' => 20000, 'latest_charge' => ['id' => 'ch_manual', 'object' => 'charge',
-                        'status' => 'succeeded', 'amount_captured' => 20000, 'amount_refunded' => 0, 'transfer_data' => null]]);
+                        'status' => 'succeeded', 'amount_captured' => 20000, 'amount_refunded' => 0,
+                        'transfer_data' => null, 'transfer_group' => $this->transferGroup]]);
             }
         };
         $accounts = new class {

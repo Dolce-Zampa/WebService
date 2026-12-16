@@ -31,7 +31,7 @@ Ripetere una quota già pagata con gli stessi parametri restituisce il trasferim
 
 ## Pagamenti aggiuntivi
 
-Per ripartire un incasso aggiuntivo, usare `app:stripe-connect:manual-supplement` con gli stessi parametri di quota esplicita, il PaymentIntent del supplemento e il totale incassato per quel supplemento. Per ogni artigiano serve un trasferimento originale già pagato per lo stesso ordine e conto Connect. Usare lo stesso flusso per tutte le quote del supplemento.
+Per ripartire un incasso aggiuntivo, usare `app:stripe-connect:manual-supplement` con gli stessi parametri di quota esplicita, il PaymentIntent del supplemento e il totale incassato per quel supplemento. Per ogni artigiano serve un trasferimento originale già pagato per lo stesso ordine e conto Connect. Se l'incasso aggiuntivo ha già un `transfer_group` in Stripe, le quote usano quel gruppo. Altrimenti tutte le quote usano il gruppo del trasferimento originale dell'artigiano la cui quota viene registrata per prima.
 
 ## Riconciliazione
 

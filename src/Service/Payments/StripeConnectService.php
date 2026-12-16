@@ -504,7 +504,9 @@ final class StripeConnectService
         if ($initial && ((string) ($intent->metadata->stripe_connect ?? '') === 'true' || (string) ($intent->metadata->cart_id ?? '') !== '')) {
             throw new \RuntimeException('Il pagamento è associato a un checkout: usare il flusso ordinario e verificare le allocazioni.');
         }
-        $group = $initial ? ((string) ($intent->transfer_group ?? '') ?: 'manual_' . $paymentIntentId) : (string) $original->transfer_group;
+        $chargeGroup = (string) ($charge->transfer_group ?? $intent->transfer_group ?? '');
+        $fallbackGroup = $initial ? 'manual_' . $paymentIntentId : (string) $original->transfer_group;
+        $group = $chargeGroup ?: ($state['transfer_group'] ?? $fallbackGroup);
         $result = ['order_id' => $orderId, 'seller_id' => $sellerId, 'payment_intent' => $paymentIntentId,
             'charge' => $chargeId, 'account' => (string) $account->stripe_account_id,
             'payment_cents' => $paymentCents, 'seller_cents' => $sellerCents, 'transfer_group' => $group,
@@ -522,15 +524,18 @@ final class StripeConnectService
         $prefix = $initial ? 'connect:manual-initial:' : 'connect:manual-supplement:';
         $rootKey = $prefix . hash('sha256', $paymentIntentId);
         try {
-            $state = $this->db->getConnection()->transaction(function () use ($orderId, $sellerId, $paymentIntentId, $paymentCents, $sellerCents, $initial, $rootKey, $account, $chargeId, $group): array {
+            $state = $this->db->getConnection()->transaction(function () use ($orderId, $sellerId, $paymentIntentId, $paymentCents, $sellerCents, $initial, $rootKey, $account, $chargeId, $chargeGroup, $fallbackGroup): array {
                 $this->db->table(self::TRANSFERS)->where('idempotency_key', $rootKey)->lockForUpdate()->first();
                 $state = $this->manualPaymentTransferState($orderId, $sellerId, $paymentIntentId, $paymentCents, $sellerCents, $initial, true);
+                // Stripe assigns a group to an ungrouped charge on its first transfer.
+                // Competing allocations must reuse the group reserved by the first claim.
+                $state['transfer_group'] = $chargeGroup ?: ($state['transfer_group'] ?? $fallbackGroup);
                 if ($state['existing'] === null) {
                     $now = gmdate('Y-m-d H:i:s');
                     $this->db->table(self::TRANSFERS)->insert([
                         'order_id' => $orderId, 'manufacturer_id' => $sellerId, 'stripe_account_id' => (string) $account->stripe_account_id,
                         'stripe_payment_intent_id' => $paymentIntentId, 'stripe_charge_id' => $chargeId, 'stripe_transfer_id' => null,
-                        'transfer_group' => $group, 'idempotency_key' => $state['key'], 'amount' => $sellerCents, 'original_amount' => $sellerCents,
+                        'transfer_group' => $state['transfer_group'], 'idempotency_key' => $state['key'], 'amount' => $sellerCents, 'original_amount' => $sellerCents,
                         'currency' => 'EUR', 'status' => 'manual_review', 'failure_code' => 'manual_transfer_in_progress',
                         'created_at' => $now, 'updated_at' => $now,
                     ]);
@@ -541,6 +546,7 @@ final class StripeConnectService
             throw new \RuntimeException('Quota già registrata o impossibile da registrare; verificare prima di riprovare.', 0, $exception);
         }
         $existing = $state['existing'];
+        $result['transfer_group'] = $state['transfer_group'];
         $result['allocated_cents'] = $state['allocated_cents'];
         $result['remaining_cents'] = $paymentCents - $state['allocated_cents'];
         if ($existing !== null) {
@@ -565,7 +571,7 @@ final class StripeConnectService
         return $result;
     }
 
-    /** @return array{existing: ?object, key: string, allocated_cents: int} */
+    /** @return array{existing: ?object, key: string, allocated_cents: int, transfer_group: ?string} */
     private function manualPaymentTransferState(int $orderId, int $sellerId, string $paymentIntentId, int $paymentCents, int $sellerCents, bool $initial, bool $lock = false): array
     {
         if ($this->db->table(self::ALLOCATION_JOBS)->where('stripe_payment_intent_id', $paymentIntentId)->exists()) {
@@ -595,7 +601,8 @@ final class StripeConnectService
             // reconciliation of the payment and its original allocations.
             $allocated += (int) $row->original_amount;
         }
-        if ($rows->isNotEmpty() && !$rows->contains('idempotency_key', $rootKey)) {
+        $root = $rows->firstWhere('idempotency_key', $rootKey);
+        if ($rows->isNotEmpty() && $root === null) {
             throw new \RuntimeException('Associazione iniziale del pagamento mancante: riconciliare prima di procedere.');
         }
         $allocated += $existing === null ? $sellerCents : 0;
@@ -604,7 +611,7 @@ final class StripeConnectService
         }
         return ['existing' => $existing, 'key' => $existing?->idempotency_key
             ?? ($rows->isEmpty() ? $rootKey : $prefix . hash('sha256', $paymentIntentId . ':' . $sellerId)),
-            'allocated_cents' => $allocated];
+            'allocated_cents' => $allocated, 'transfer_group' => $root?->transfer_group];
     }
 
     /**
