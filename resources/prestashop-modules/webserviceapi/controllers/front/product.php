@@ -26,7 +26,9 @@ class webserviceapiproductModuleFrontController extends MlabFactoryApiBaseModule
         
         $id_product = (int)Db::getInstance()->getValue(
             'SELECT id_product FROM ' . _DB_PREFIX_ . 'product_lang 
-            WHERE link_rewrite = "' . pSQL($productSlug) . '"'
+            WHERE link_rewrite = "' . pSQL($productSlug) . '"
+            AND id_shop = ' . (int) $this->context->shop->id . '
+            AND id_lang = ' . (int) $this->context->language->id
         );
 
         if (!$id_product) {

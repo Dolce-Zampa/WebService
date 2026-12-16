@@ -559,3 +559,12 @@ Il modello prezzi, la persistenza del supplemento per personalizzazione e l’ho
 La funzione collana richiede PrestaShop 9+. Le API di validazione e salvataggio
 sono da collegare in DZ-256 e DZ-257. Aggiornare il modulo dal back office per
 creare la tabella e registrare l’hook prima di collegare queste API.
+
+## Configuratore collana (1.1.6)
+
+Il tipo `necklace` aggiunge catalogo ciondoli, forme, scritte, limite del nome e
+mappatura delle combinazioni per 0, 2, 4 e 6 ciondoli nel JSON del prodotto/negozio.
+Il salvataggio verifica schema e appartenenza delle combinazioni a impatto zero.
+La lettura WebService usa `PS_SHOP_ID`, predefinito a 1.
+Vedere il [contratto del configuratore collana](../../../docs/necklace-configurator.md)
+e il [JSON di esempio](../../../docs/examples/necklace-configurator.json).

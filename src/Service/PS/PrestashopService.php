@@ -27,6 +27,11 @@ class PrestashopService implements PrestashopServiceInterface {
         $this->httpService = $httpService;
     }
 
+    public function getShopId(): int
+    {
+        return $this->httpService->getConfig()->getShopId();
+    }
+
     //FIXME:
     public function addRepository(PrestashopRepository $repository): void {
         $this->productRepository = $repository;
