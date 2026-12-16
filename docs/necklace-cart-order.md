@@ -43,7 +43,7 @@ non può essere modificato.
 Nel controller PrestaShop autenticato il payload usa i campi nativi
 `id_product`, `id_product_attribute`, `quantity`, `id_customization`, `op` e
 `necklace`. Per un carrello esistente occorre fornire l’identità del proprietario.
-Le API pubbliche continuano a ricavare l’identità dal flusso di autenticazione.
+Rimangono i controlli di appartenenza delle API carrello esistenti.
 
 ## Dati restituiti e ordine artigiano
 

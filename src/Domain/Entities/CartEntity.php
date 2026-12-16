@@ -37,7 +37,7 @@ class CartEntity implements ObjectInterface
 	private array $data;
     private PrestashopServiceInterface $service;
 
-    private function __construct(array $data, PrestashopServiceInterface $service)
+    private function __construct(array $data, PrestashopServiceInterface $service, private bool $presentNecklace = true)
     {
         $this->service = $service;
         $this->data = $data;
@@ -48,6 +48,12 @@ class CartEntity implements ObjectInterface
 	{
 		return new self($data, $service);
 	}
+
+    /** Client selections must reach native validation without signing any client metadata. */
+    public static function createForMutation(array $data, PrestashopServiceInterface $service): self
+    {
+        return new self($data, $service, false);
+    }
 
 	public function getId(): int
 	{
@@ -78,7 +84,7 @@ class CartEntity implements ObjectInterface
 		$this->data['id'] = $this->data['id'] ?? null ? $this->data['id'] : null;
 		$this->data['products'] = (array) ($this->data['products'] ?? []);
         foreach ($this->data['products'] as &$line) {
-            if (is_array($line['necklace'] ?? null)) {
+            if ($this->presentNecklace && is_array($line['necklace'] ?? null)) {
                 $line['necklace'] = \PS\Webservice\Service\Necklace\NecklacePresentation::decorate($line['necklace']);
             }
         }

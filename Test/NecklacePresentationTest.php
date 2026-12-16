@@ -56,6 +56,19 @@ final class NecklacePresentationTest extends TestCase
         self::assertSame(['preview' => null], NecklacePresentation::decorate(['preview' => null]));
     }
 
+    public function test_cart_mutation_does_not_sign_preview_keys_supplied_by_the_client(): void
+    {
+        $signer = new class {
+            public int $calls = 0;
+            public function privateImageUrl($key): string { $this->calls++; return 'https://private.test/forbidden'; }
+        };
+        Facade::setFacadeApplication(['aws-s3-service' => $signer]);
+        $input = ['products' => [['necklace' => ['preview' => ['storageKey' => 'private/necklace-previews/another-customer.png']]]]];
+        $cart = CartEntity::createForMutation($input, $this->createMock(Order::class));
+        self::assertSame(0, $signer->calls);
+        self::assertArrayNotHasKey('url', $cart->toArray()['products'][0]['necklace']['preview']);
+    }
+
     public function test_s3_presigns_only_private_necklace_keys_for_ten_minutes_without_network_requests(): void
     {
         $client = new \Aws\S3\S3Client(['version' => 'latest', 'region' => 'eu-west-1',
