@@ -77,6 +77,12 @@ class CartEntity implements ObjectInterface
 	{
 		$this->data['id'] = $this->data['id'] ?? null ? $this->data['id'] : null;
 		$this->data['products'] = (array) ($this->data['products'] ?? []);
+        foreach ($this->data['products'] as &$line) {
+            if (is_array($line['necklace'] ?? null)) {
+                $line['necklace'] = \PS\Webservice\Service\Necklace\NecklacePresentation::decorate($line['necklace']);
+            }
+        }
+        unset($line);
 		$this->data['id_customer'] = empty($this->data['id_customer'] ?? null) ? null : $this->data['id_customer'];
 		$this->data['id_guest'] = empty($this->data['id_guest'] ?? null) ? null : $this->data['id_guest'];
 

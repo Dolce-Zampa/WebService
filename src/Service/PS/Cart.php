@@ -87,6 +87,7 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'notes' => $cartOptions['notes'] ?? null,
             'op' => 'up'
         ];
+        if (array_key_exists('necklace', $cartOptions)) $products['necklace'] = $cartOptions['necklace'];
         $cartOptions['products'] = [$products];
         $payload = CartEntity::create($cartOptions, $this);
 
@@ -164,6 +165,7 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'op' => $op
         ];
 
+        if (array_key_exists('necklace', $product)) $products['necklace'] = $product['necklace'];
         if($isGuest) {
             $payload = CartEntity::create([
                 'id' => $cartId,

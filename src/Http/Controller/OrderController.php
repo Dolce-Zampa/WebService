@@ -919,6 +919,9 @@ class OrderController extends CartController
     private function persistCheckoutSnapshot(OrderSession $orderSession, array $cart): void
     {
         if ($this->checkoutSnapshots === null) {
+            foreach ($cart['products'] ?? [] as $line) {
+                if (is_array($line['necklace'] ?? null)) throw new \RuntimeException('Necklace checkout snapshots are unavailable.');
+            }
             return;
         }
 

@@ -29,6 +29,15 @@ class S3ManagerService
         }
     }
 
+    public function privateImageUrl(string $key): string
+    {
+        if (!str_starts_with($key, 'private/necklace-previews/') || str_contains($key, '..')) {
+            throw new \InvalidArgumentException('Invalid private necklace image key.');
+        }
+        $command = $this->s3Client->getCommand('GetObject', ['Bucket' => $this->bucket, 'Key' => $key]);
+        return (string) $this->s3Client->createPresignedRequest($command, '+10 minutes')->getUri();
+    }
+
     public function deleteFile(string $key): bool
     {
         try {

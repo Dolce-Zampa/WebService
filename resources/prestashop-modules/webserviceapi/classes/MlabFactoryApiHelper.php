@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/MlabFactoryCartNotes.php';
 require_once __DIR__ . '/MlabFactoryApiException.php';
+require_once __DIR__ . '/MlabNecklaceCart.php';
 
 class MlabFactoryApiHelper
 {
@@ -300,6 +301,7 @@ class MlabFactoryApiHelper
             }
         }
 
+        $necklaces = MlabNecklaceCart::cartRows($cart);
         $products = array();
         foreach ($cartProducts as $product) {
             $metadata = $metadataByProductId[(int) $product['id_product']] ?? array();
@@ -311,6 +313,7 @@ class MlabFactoryApiHelper
                 'id_image' => $idImage,
                 'id_product_attribute' => (int) $product['id_product_attribute'],
                 'id_customization' => (int) $product['id_customization'],
+                'necklace' => isset($necklaces[(int) $product['id_customization']]) ? MlabNecklaceCart::metadata($necklaces[(int) $product['id_customization']]) : null,
                 'notes' => MlabFactoryCartNotes::get($cart, (int) $product['id_product'], (int) $product['id_customization']),
                 'name' => (string) $product['name'],
                 'is_virtual' => (bool) ($metadata['is_virtual'] ?? $product['is_virtual'] ?? false),
@@ -368,11 +371,14 @@ class MlabFactoryApiHelper
 
     public static function serializeOrder(Order $order)
     {
+        $necklaces = MlabNecklaceCart::orderRows($order);
         $orderRows = array();
         foreach ($order->getProducts() as $product) {
             $orderRows[] = array(
                 'id_product' => (int) $product['product_id'],
                 'id_product_attribute' => (int) $product['product_attribute_id'],
+                'id_customization' => (int) ($product['id_customization'] ?? 0),
+                'necklace' => $necklaces[(int) ($product['id_customization'] ?? 0)] ?? null,
                 'reference' => (string) $product['product_reference'],
                 'name' => (string) $product['product_name'],
                 'quantity' => (int) $product['product_quantity'],
