@@ -19,21 +19,22 @@ class MlabFactoryConfiguratorType extends AbstractType
             'label' => 'Tipo di configuratore',
             'choices' => array(
                 'Configuratore esistente' => MlabFactoryConfigurator::TYPE_LEGACY,
+                'Collana con ciondoli' => MlabFactoryConfigurator::TYPE_NECKLACE,
                 'Pettorina su misura' => MlabFactoryConfigurator::TYPE_MADE_TO_MEASURE_HARNESS,
             ),
             'required' => true,
-            'help' => 'La scelta pettorina aggiunge il tipo nel JSON; i dati del configuratore esistente restano invariati.',
+            'help' => 'Scegli il tipo di configuratore per questo prodotto e negozio.',
         ));
         $builder->add('configurator_active', CheckboxType::class, array(
             'label' => 'Configuratore attivo',
             'required' => false,
-            'help' => 'La pettorina può essere attivata solo quando colori, immagine guida, unità, limiti delle quattro misure e impostazioni tariffarie sono completi.',
+            'help' => 'Per attivare il configuratore completa il JSON richiesto dal tipo selezionato.',
         ));
         $builder->add('configurator_json', TextareaType::class, array(
             'label' => 'Configurazione JSON',
             'required' => false,
             'empty_data' => '',
-            'help' => 'Pettorina: colors è un array di colori esadecimali; guideImageUrl, unit, measurements (neck, torso, chest, length con min, max e step) e pricing sono configurabili per prodotto. I valori commerciali sono definiti nella specifica tariffaria.',
+            'help' => 'Collana: charms (id, label, image e promotionalPriceEur facoltativo), tagShapes, letteringTypes, nameMaxLength (predefinito 20) e combinations per 0, 2, 4 e 6 ciondoli. Pettorina: colors è un array di colori esadecimali; guideImageUrl, unit, measurements (neck, torso, chest, length con min, max e step) e pricing sono configurabili per prodotto. I valori commerciali sono definiti nella specifica tariffaria.',
             'attr' => array('rows' => 16, 'spellcheck' => 'false'),
             'constraints' => array(new Callback(function ($value, $context) {
                 if ($value === null || trim($value) === '') {

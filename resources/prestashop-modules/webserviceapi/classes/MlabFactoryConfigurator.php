@@ -1,9 +1,12 @@
 <?php
 
+require_once __DIR__ . '/MlabNecklaceConfigurator.php';
+
 /** Helpers for the per-product configurator payload stored by the module. */
 class MlabFactoryConfigurator
 {
     const TYPE_LEGACY = 'legacy';
+    const TYPE_NECKLACE = MlabNecklaceConfigurator::TYPE;
     const TYPE_MADE_TO_MEASURE_HARNESS = 'made_to_measure_harness';
 
     public static function typeFromJson($json)
@@ -15,14 +18,14 @@ class MlabFactoryConfigurator
         $configuration = json_decode($json);
         if (is_object($configuration)
             && isset($configuration->type)
-            && $configuration->type === self::TYPE_MADE_TO_MEASURE_HARNESS) {
-            return self::TYPE_MADE_TO_MEASURE_HARNESS;
+            && in_array($configuration->type, [self::TYPE_MADE_TO_MEASURE_HARNESS, self::TYPE_NECKLACE], true)) {
+            return $configuration->type;
         }
 
         return self::TYPE_LEGACY;
     }
 
-    /** Add or remove the harness discriminator without rewriting legacy JSON. */
+    /** Add or remove the configurator discriminator without rewriting legacy JSON. */
     public static function withType($json, $type)
     {
         if (!is_string($json)) {
@@ -40,7 +43,7 @@ class MlabFactoryConfigurator
             }
             if (is_object($configuration)
                 && isset($configuration->type)
-                && $configuration->type === self::TYPE_MADE_TO_MEASURE_HARNESS) {
+                && in_array($configuration->type, [self::TYPE_MADE_TO_MEASURE_HARNESS, self::TYPE_NECKLACE], true)) {
                 unset($configuration->type);
                 $encoded = json_encode($configuration, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
                 if ($encoded === false) {
@@ -52,7 +55,7 @@ class MlabFactoryConfigurator
             return $json;
         }
 
-        if ($type !== self::TYPE_MADE_TO_MEASURE_HARNESS) {
+        if (!in_array($type, [self::TYPE_MADE_TO_MEASURE_HARNESS, self::TYPE_NECKLACE], true)) {
             throw new InvalidArgumentException('Unsupported configurator type.');
         }
 
@@ -64,15 +67,15 @@ class MlabFactoryConfigurator
                 throw new InvalidArgumentException('Invalid configurator JSON: ' . json_last_error_msg());
             }
             if (!is_object($configuration)) {
-                throw new InvalidArgumentException('Harness configurator JSON must be an object.');
+                throw new InvalidArgumentException('Configurator JSON must be an object.');
             }
             if (isset($configuration->type)
-                && $configuration->type === self::TYPE_MADE_TO_MEASURE_HARNESS) {
+                && $configuration->type === $type) {
                 return $json;
             }
         }
 
-        $configuration->type = self::TYPE_MADE_TO_MEASURE_HARNESS;
+        $configuration->type = $type;
         $encoded = json_encode($configuration, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if ($encoded === false) {
             throw new InvalidArgumentException('Unable to encode configurator JSON.');
@@ -82,7 +85,7 @@ class MlabFactoryConfigurator
     }
 
     /**
-     * Validate the harness schema only when it is enabled. Inactive products can
+     * Validate typed schemas only when enabled. Inactive products can
      * keep a draft JSON while product owners finish colors, measures or pricing.
      */
     public static function validateJson($json, $active = false)
@@ -100,18 +103,34 @@ class MlabFactoryConfigurator
             throw new InvalidArgumentException('Invalid configurator JSON: ' . json_last_error_msg());
         }
 
-        if (!$active || self::typeFromJson($json) !== self::TYPE_MADE_TO_MEASURE_HARNESS) {
+        if (!$active) {
+            return;
+        }
+        if (self::typeFromJson($json) === self::TYPE_NECKLACE) {
+            MlabNecklaceConfigurator::validate($configuration);
+            return;
+        }
+        if (self::typeFromJson($json) !== self::TYPE_MADE_TO_MEASURE_HARNESS) {
             return;
         }
 
         if (!is_object($configuration)) {
-            throw new InvalidArgumentException('Harness configurator JSON must be an object.');
+            throw new InvalidArgumentException('Configurator JSON must be an object.');
         }
 
         self::validateColors($configuration);
         self::validateGuideImage($configuration);
         self::validateMeasurements($configuration);
         self::validatePricing($configuration);
+    }
+
+    public static function normalizeJson($json)
+    {
+        if (self::typeFromJson($json) !== self::TYPE_NECKLACE) {
+            return $json;
+        }
+        $configuration = MlabNecklaceConfigurator::withDefaults(json_decode($json));
+        return json_encode($configuration, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
     private static function validateColors($configuration)

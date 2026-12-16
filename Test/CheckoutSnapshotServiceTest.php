@@ -13,6 +13,36 @@ use PS\Webservice\Service\PurchaseProtection\ProtectionQuote;
 
 final class CheckoutSnapshotServiceTest extends TestCase
 {
+    public function test_necklace_snapshot_and_payment_keep_native_totals_and_bind_selection_privately(): void
+    {
+        $db = $this->database();
+        $order = $this->createMock(Order::class);
+        $create = fn () => OrderSession::create(['cart_id' => 42, 'id_customer' => 9, 'id_carrier' => 3,
+            'customer' => CustomerEntity::create(['email' => 'buyer@example.test', 'firstname' => 'Buyer', 'lastname' => 'Test'], $order)], $order);
+        $session = $create();
+        $product = ['id_product' => 10, 'id_product_attribute' => 102, 'id_customization' => 12, 'id_manufacturer' => 7,
+            'name' => 'Collana', 'price_wt' => '24.333333', 'total_wt' => '73.00', 'quantity' => 3,
+            'necklace' => ['configurationHash' => str_repeat('a', 64), 'selection' => ['name' => 'Fido'],
+                'preview' => ['id' => str_repeat('b', 32), 'url' => 'https://private.example.test/temporary']]];
+        $session->addCartLineItem($product);
+        self::assertSame(73.0, $session->total());
+        self::assertCount(2, $session->getLineItems());
+        $other = $create(); $changed = $product;
+        $changed['necklace']['configurationHash'] = str_repeat('c', 64);
+        $other->addCartLineItem($changed);
+        self::assertNotSame($session->checkoutAttemptFingerprint(), $other->checkoutAttemptFingerprint());
+        $snapshot = (new CheckoutSnapshotService($db))->create($session, ['currency_iso' => 'EUR', 'products' => [$product],
+            'totals' => ['shipping_tax_incl' => 0]]);
+        self::assertSame(7300, $snapshot['payload']['lines'][0]['total_amount_tax_incl_cents']);
+        self::assertSame('Fido', $snapshot['payload']['lines'][0]['necklace']['selection']['name']);
+        self::assertArrayNotHasKey('url', $snapshot['payload']['lines'][0]['necklace']['preview']);
+        $verification = $db->getConnection()->table('stripe_checkout_snapshots')->where('id', $snapshot['id'])->value('verification_payload');
+        self::assertSame(str_repeat('a', 64), json_decode($verification, true)['lines'][0]['necklace_hash']);
+        self::assertStringNotContainsString('Fido', $verification);
+        self::assertStringNotContainsString('private.example', $verification);
+        self::assertStringNotContainsString('Fido', $session->toJson());
+    }
+
     public function test_protection_is_saved_for_manual_purchase_and_excluded_from_seller_totals(): void
     {
         $db = $this->database();
