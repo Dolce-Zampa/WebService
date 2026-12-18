@@ -12,10 +12,12 @@ use PS\Webservice\Service\PS\Order;
 final class NecklacePresentationTest extends TestCase
 {
     private mixed $previousApplication;
+    private mixed $previousBucket;
 
     protected function setUp(): void
     {
         $this->previousApplication = Facade::getFacadeApplication();
+        $this->previousBucket = $_ENV['NECKLACE_PREVIEW_PRIVATE_BUCKET'] ?? null;
         Facade::clearResolvedInstances();
     }
 
@@ -23,6 +25,7 @@ final class NecklacePresentationTest extends TestCase
     {
         Facade::clearResolvedInstances();
         Facade::setFacadeApplication($this->previousApplication);
+        if ($this->previousBucket === null) unset($_ENV['NECKLACE_PREVIEW_PRIVATE_BUCKET']); else $_ENV['NECKLACE_PREVIEW_PRIVATE_BUCKET'] = $this->previousBucket;
     }
 
     public function test_cart_and_order_expose_the_same_private_preview_without_its_storage_key(): void
@@ -73,7 +76,8 @@ final class NecklacePresentationTest extends TestCase
     {
         $client = new \Aws\S3\S3Client(['version' => 'latest', 'region' => 'eu-west-1',
             'credentials' => ['key' => 'test-key', 'secret' => 'test-secret']]);
-        $s3 = new S3ManagerService($client, 'private-test-bucket');
+        $_ENV['NECKLACE_PREVIEW_PRIVATE_BUCKET'] = 'private-test-bucket';
+        $s3 = new S3ManagerService($client, 'public-test-bucket');
         $url = $s3->privateImageUrl('private/necklace-previews/customer-image.png');
         parse_str(parse_url($url, PHP_URL_QUERY), $query);
         self::assertSame('600', $query['X-Amz-Expires']);

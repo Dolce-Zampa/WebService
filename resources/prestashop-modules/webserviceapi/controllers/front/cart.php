@@ -3,6 +3,7 @@ require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontCo
 
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryCartNotes.php';
 require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
+require_once dirname(__FILE__) . '/../../classes/MlabNecklacePreview.php';
 
 class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -158,10 +159,12 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             ? (int) $invoiceAddress->id
             : (int) $cart->id_address_invoice;
 
+        $previewAccessKey = null;
         if (!$cart->id) {
             if (!$cart->add()) {
                 throw new MlabFactoryApiException('Unable to create cart.', 500);
             }
+            $previewAccessKey = MlabNecklacePreview::issueOwnerKey($cart);
         } elseif (!$cart->update()) {
             throw new MlabFactoryApiException('Unable to update cart.', 500);
         }
@@ -372,7 +375,7 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
 
         return array(
             'message' => !empty($payload['id_cart']) ? 'Cart updated successfully.' : 'Cart created successfully.',
-            'cart' => MlabFactoryApiHelper::serializeCart($cart),
+            'cart' => MlabFactoryApiHelper::serializeCart($cart) + ($previewAccessKey ? ['preview_access_key' => $previewAccessKey] : []),
         );
     }
 
