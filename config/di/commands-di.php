@@ -150,3 +150,7 @@ $container->set(\PS\Webservice\Commands\ClearProductCacheCommand::class, functio
         $c->get(\PS\Webservice\Service\PS\Product::class)
     );
 });
+
+$container->set(\PS\Webservice\Commands\RetryWithdrawalMailCommand::class, function ($c) {
+    return new \PS\Webservice\Commands\RetryWithdrawalMailCommand($c->get(\PS\Webservice\Service\Withdrawal\WithdrawalService::class));
+});

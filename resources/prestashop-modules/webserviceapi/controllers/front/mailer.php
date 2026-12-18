@@ -177,7 +177,7 @@ class webserviceapimailerModuleFrontController extends MlabFactoryApiBaseModuleF
 
     private function templateBasePath($template)
     {
-        return in_array($template, array('stripe_bank_transfer', 'registration_verification'), true) ? dirname(__FILE__) . '/../../mails/' : $this->getTemplatePath('');
+        return in_array($template, array('stripe_bank_transfer', 'registration_verification', 'withdrawal_link', 'withdrawal_receipt'), true) ? dirname(__FILE__) . '/../../mails/' : $this->getTemplatePath('');
     }
 
     /**
@@ -244,6 +244,10 @@ class webserviceapimailerModuleFrontController extends MlabFactoryApiBaseModuleF
      */
     protected function logEmailSent(string $to, string $template, string $subject): void
     {
+        if (in_array($template, array('withdrawal_link', 'withdrawal_receipt'), true)) {
+            PrestaShopLogger::addLog('Withdrawal email sent via API: template=' . $template, 1, null, 'Mail', null, true);
+            return;
+        }
         PrestaShopLogger::addLog(
             sprintf('Email sent via API: to=%s, template=%s, subject=%s', 
                 $to, 

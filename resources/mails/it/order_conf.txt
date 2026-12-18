@@ -35,5 +35,8 @@ Segui il tuo ordine e scarica la tua fattura dal nostro negozio, vai alla sezion
 
 Se hai un account ospite, puoi seguire le fasi del tuo ordine tramite la sezione [Tracciamento Ospite]({guest_tracking_url}) nel nostro negozio.
 
+Recedere dal contratto qui: https://www.dolcezampa.com/recesso
+Funzione disponibile anche per gli acquisti come ospite. Restano disponibili gli altri mezzi previsti dalla legge.
+
 [{shop_name}]({shop_url})
 Powered by [PrestaShop](https://www.prestashop-project.org/)
