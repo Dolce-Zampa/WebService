@@ -528,9 +528,12 @@ class webserviceapi extends PaymentModule
         $tags[] = [
             "tags" => ["product:" . (int) $product->id],
         ];
-        $tags[] = [
-            "tags" => [sha1((string) $product->name)],
-        ];
+        // Product names are multilingual arrays when loaded without a language ID.
+        foreach ((array) $product->name as $productName) {
+            if (is_string($productName) && $productName !== '') {
+                $tags[] = ["tags" => [sha1($productName)]];
+            }
+        }
         foreach ($categories as $categoryId) {
             $tags[] = [
                 "category" => [$categoryId],
