@@ -14,11 +14,11 @@ $app->get('/api/inpost/points', PS\Webservice\Http\Controller\InpostPointsContro
 
 /** Carts api */
 $app->get('/api/cart/product/upselling', PS\Webservice\Http\Controller\CartController::class . ':upsellingCart')->addMiddleware(new \PS\Webservice\Http\Middleware\CachingMiddleware('upselling-cart'));
-$app->get('/api/cart/list/{customerId}', PS\Webservice\Http\Controller\CartController::class . ':cartList');
-$app->get('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':getCart');
-$app->post('/api/cart', PS\Webservice\Http\Controller\CartController::class . ':createCart');
-$app->post('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':updateCart');
-$app->delete('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':deleteCart');
+$app->get('/api/cart/list/{customerId}', PS\Webservice\Http\Controller\CartController::class . ':cartList')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->get('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':getCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->post('/api/cart', PS\Webservice\Http\Controller\CartController::class . ':createCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->post('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':updateCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->delete('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':deleteCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
 $app->get('/api/cart-rules', PS\Webservice\Http\Controller\CartController::class . ':getCartRules');
 $app->get('/api/cart-rules/coupon/featured', PS\Webservice\Http\Controller\CartController::class . ':getFeaturedCoupons');
 $app->get('/api/cart-rules/coupon/{code}', PS\Webservice\Http\Controller\CartController::class . ':getCouponDetail');
@@ -41,6 +41,8 @@ $app->group('/api', function () use ($app) {
     $app->post('/api/product/{id_product}/reviews', PS\Webservice\Http\Controller\ProductController::class . ':addProductReview');
     $app->post('/api/product/customizzation/upload-file', PS\Webservice\Http\Controller\ProductController::class . ':uploadCustomizationFile');
     $app->post('/api/product/{id_product}/necklace/quote', PS\Webservice\Http\Controller\ProductController::class . ':necklaceQuote')->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
+    $app->post('/api/product/{id_product}/necklace/preview-context', PS\Webservice\Http\Controller\NecklacePreviewController::class . ':context')->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
+    $app->post('/api/product/{id_product}/necklace/preview', PS\Webservice\Http\Controller\NecklacePreviewController::class . ':generate')->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
     $app->post('/api/product/configurator/{id_product}', PS\Webservice\Http\Controller\ProductController::class . ':buildConfigurator');
     
     /** brands list */
@@ -74,13 +76,13 @@ $app->group('/api', function () use ($app) {
     $app->get('/api/wishlists/shared/{token}', PS\Webservice\Http\Controller\WishlistController::class . ':shared');
 
     /** Order api */
-    $app->get('/api/order/{orderId}', PS\Webservice\Http\Controller\OrderController::class . ':getOrder')->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
-    $app->get('/api/order/history/{customerId}', PS\Webservice\Http\Controller\OrderController::class . ':orderHistory')->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
-    $app->post('/api/order/gift-card/preview', PS\Webservice\Http\Controller\OrderController::class . ':previewGiftCard')->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
-    $app->post('/api/order/protection/preview', PS\Webservice\Http\Controller\OrderController::class . ':previewPurchaseProtection')->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
-    $app->post('/api/order/gift-card/cancel', PS\Webservice\Http\Controller\OrderController::class . ':cancelGiftCardCheckout')->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
-    $app->post('/api/order', PS\Webservice\Http\Controller\OrderController::class . ':createOrder')->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
-    $app->post('/api/order/confirm', PS\Webservice\Http\Controller\OrderController::class . ':confirmOrder')->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+    $app->get('/api/order/{orderId}', PS\Webservice\Http\Controller\OrderController::class . ':getOrder')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
+    $app->get('/api/order/history/{customerId}', PS\Webservice\Http\Controller\OrderController::class . ':orderHistory')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
+    $app->post('/api/order/gift-card/preview', PS\Webservice\Http\Controller\OrderController::class . ':previewGiftCard')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+    $app->post('/api/order/protection/preview', PS\Webservice\Http\Controller\OrderController::class . ':previewPurchaseProtection')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+    $app->post('/api/order/gift-card/cancel', PS\Webservice\Http\Controller\OrderController::class . ':cancelGiftCardCheckout')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+    $app->post('/api/order', PS\Webservice\Http\Controller\OrderController::class . ':createOrder')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+    $app->post('/api/order/confirm', PS\Webservice\Http\Controller\OrderController::class . ':confirmOrder')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
 
     /** Carriers api */
     $app->get('/api/shipping-policy', PS\Webservice\Http\Controller\CarrierController::class . ':shippingPolicy');

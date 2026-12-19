@@ -73,8 +73,8 @@ class Tools { public static function convertPriceFull($amount, $from, $to) { ret
 class Cart {
     const BOTH = 3;
     public $id; public $id_shop = 1; public $id_customer = 9; public $id_guest = 0; public $id_address_delivery = 1; public $id_currency = 1;
-    public $failUpdate = false;
-    public function __construct($id = 20) { $this->id = $id; }
+    public static $owners = []; public $secure_key = 'native-secure-key'; public $failUpdate = false;
+    public function __construct($id = 20) { $this->id = $id; if (isset(self::$owners[$id])) $this->id_customer = self::$owners[$id]; }
     public function addTextFieldToProduct($product, $field, $type, $notes, $return) {
         $db = Db::getInstance(); $db->insert('customization', ['id_cart' => $this->id, 'id_product' => $product, 'id_product_attribute' => 0, 'id_address_delivery' => 1]);
         $id = (int) $db->Insert_ID();

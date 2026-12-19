@@ -6,7 +6,7 @@ if(preg_match('/^https?:\/\/([a-z0-9-]+\.)?dolcezampa\.com$/', $origin) || $orig
 	header('Vary: Origin');
 	header('Access-Control-Allow-Credentials: true');
 	header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-	header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Accept, Origin');
+	header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Necklace-Preview-Key');
 } 
 
 # --- NUOVO: INTERCETTA E FERMA IL PREFLIGHT OPTIONS ---

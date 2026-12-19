@@ -99,7 +99,9 @@ class CartEntity implements ObjectInterface
 				'value' => $customization['value']
 			];
 		}
-		$this->data['products'][0]['customizations'] = $customizations;
+		if ($this->data['products'] !== []) {
+			$this->data['products'][0]['customizations'] = $customizations;
+		}
 	}
 
 

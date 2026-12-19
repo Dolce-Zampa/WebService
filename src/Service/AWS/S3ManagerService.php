@@ -29,12 +29,38 @@ class S3ManagerService
         }
     }
 
+    public function uploadPrivateNecklaceImage(string $key, string $filePath): bool
+    {
+        if (!str_starts_with($key, 'private/necklace-previews/') || str_contains($key, '..')) throw new \InvalidArgumentException('Invalid private image key.');
+        $this->s3Client->putObject(['Bucket' => $this->necklacePrivateBucket(), 'Key' => $key, 'SourceFile' => $filePath,
+            'ContentType' => 'image/png', 'CacheControl' => 'private, no-store', 'ServerSideEncryption' => 'AES256']);
+        return true;
+    }
+
+    public function ensurePrivateNecklaceStorage(): void
+    {
+        $result = $this->s3Client->getPublicAccessBlock(['Bucket' => $this->necklacePrivateBucket()]);
+        $config = $result['PublicAccessBlockConfiguration'] ?? [];
+        foreach (['BlockPublicAcls', 'IgnorePublicAcls', 'BlockPublicPolicy', 'RestrictPublicBuckets'] as $setting) {
+            if (($config[$setting] ?? false) !== true) throw new \RuntimeException('Necklace bucket must block all public access.');
+        }
+    }
+
+    private function necklacePrivateBucket(): string
+    {
+        $bucket = env('NECKLACE_PREVIEW_PRIVATE_BUCKET');
+        if (!is_string($bucket) || $bucket === '' || $bucket === $this->bucket) {
+            throw new \RuntimeException('A dedicated private necklace bucket is required.');
+        }
+        return $bucket;
+    }
+
     public function privateImageUrl(string $key): string
     {
         if (!str_starts_with($key, 'private/necklace-previews/') || str_contains($key, '..')) {
             throw new \InvalidArgumentException('Invalid private necklace image key.');
         }
-        $command = $this->s3Client->getCommand('GetObject', ['Bucket' => $this->bucket, 'Key' => $key]);
+        $command = $this->s3Client->getCommand('GetObject', ['Bucket' => $this->necklacePrivateBucket(), 'Key' => $key]);
         return (string) $this->s3Client->createPresignedRequest($command, '+10 minutes')->getUri();
     }
 
