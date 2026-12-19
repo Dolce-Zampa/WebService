@@ -296,3 +296,18 @@ $container->set(\PS\Webservice\Service\ElkService::class, function($c) {
         $c->get(\PS\Webservice\Service\PS\Product::class)
     );
 });
+
+$container->set(\PS\Webservice\Service\Withdrawal\WithdrawalService::class, function ($c) use ($capsule) {
+    $siteUrl = (string) env('WITHDRAWAL_SITE_URL', 'https://www.dolcezampa.com');
+    $parsed = parse_url($siteUrl);
+    if (!is_array($parsed) || ($parsed['scheme'] ?? '') !== 'https' || empty($parsed['host']) || isset($parsed['user']) || isset($parsed['query']) || isset($parsed['fragment'])) {
+        throw new \RuntimeException('WITHDRAWAL_SITE_URL must be a trusted HTTPS frontend URL.');
+    }
+    return new \PS\Webservice\Service\Withdrawal\WithdrawalService(
+        $capsule->getConnection(),
+        new \PS\Webservice\Service\Withdrawal\WithdrawalCipher((string) env('APP_KEY', '')),
+        fn (string $email, string $kind, array $payload) => $c->get(\PS\Webservice\Service\PS\Mailer::class)->sendWithdrawalMail($email, $kind, $payload),
+        $siteUrl,
+        (string) env('WITHDRAWAL_SUPPORT_EMAIL', ''),
+    );
+});

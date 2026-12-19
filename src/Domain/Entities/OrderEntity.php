@@ -105,6 +105,11 @@ class OrderEntity implements ObjectInterface
 			'id_lang' => (int) $idLang,
 			'tracking' => $this->data['tracking'] ?? null,
 		];
+        foreach (['current_state_name', 'products', 'currency', 'payment', 'total_products_wt', 'total_shipping_tax_incl'] as $field) {
+            if (array_key_exists($field, $this->data)) {
+                $data[$field] = $this->data[$field];
+            }
+        }
         foreach (['id_address_delivery', 'id_address_invoice'] as $field) {
             if (array_key_exists($field, $this->data)) {
                 $data[$field] = $this->data[$field];

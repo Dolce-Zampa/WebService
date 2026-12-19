@@ -71,3 +71,7 @@ $container->set(\PS\Webservice\Commands\Scheduler\RetryQueuedStripeConnectTransf
         $c->get(\PS\Webservice\Commands\RetryQueuedStripeConnectTransferAllocationsCommand::class)
     );
 });
+
+$container->set(\PS\Webservice\Commands\Scheduler\RetryWithdrawalMailMessageHandler::class, function ($c) {
+    return new \PS\Webservice\Commands\Scheduler\RetryWithdrawalMailMessageHandler($c->get(\PS\Webservice\Service\Withdrawal\WithdrawalService::class));
+});

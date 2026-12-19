@@ -370,11 +370,13 @@ class MlabFactoryApiHelper
     {
         $orderRows = array();
         foreach ($order->getProducts() as $product) {
+            $cover = Image::getCover((int) $product['product_id']);
             $orderRows[] = array(
                 'id_product' => (int) $product['product_id'],
                 'id_product_attribute' => (int) $product['product_attribute_id'],
                 'reference' => (string) $product['product_reference'],
                 'name' => (string) $product['product_name'],
+                'id_image' => !empty($cover['id_image']) ? (int) $cover['id_image'] : null,
                 'quantity' => (int) $product['product_quantity'],
                 'unit_price_tax_incl' => (float) $product['unit_price_tax_incl'],
                 'total_price_tax_incl' => (float) $product['total_price_tax_incl'],
