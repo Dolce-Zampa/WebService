@@ -508,6 +508,7 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
 
     protected function getOrderHistory(int $idCustomer, int $idGuest)
     {
+        require_once dirname(__FILE__) . '/../../classes/MlabOrderTracking.php';
         $query = new DbQuery();
         $query->select('o.`id_order`');
         $query->from('orders', 'o');
@@ -528,7 +529,9 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         foreach ($rows as $row) {
             $order = new Order((int) $row['id_order']);
             if (Validate::isLoadedObject($order)) {
-                $orders[] = MlabFactoryApiHelper::serializeOrder($order);
+                $orderData = MlabFactoryApiHelper::serializeOrder($order);
+                $orderData['tracking'] = MlabOrderTracking::forOrder($order);
+                $orders[] = $orderData;
             }
         }
 
