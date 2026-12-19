@@ -43,7 +43,7 @@ final class ProductCacheTest extends TestCase
         $database->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         $database->setAsGlobal();
         $database->bootEloquent();
-        $database->getConnection()->statement('CREATE TABLE webserviceapi_configurator (id_product INTEGER, active INTEGER, json TEXT)');
+        $database->getConnection()->statement('CREATE TABLE webserviceapi_configurator (id_product INTEGER, id_shop INTEGER, active INTEGER, json TEXT)');
         $app->instance('log', new Psr\Log\NullLogger());
     }
 
@@ -63,6 +63,73 @@ final class ProductCacheTest extends TestCase
             $http->method('toArray')->willReturn($payload);
         }
         return $http;
+    }
+
+    public function test_configurator_reads_are_shop_scoped_and_refresh_after_invalidation(): void
+    {
+        $data = json_decode(file_get_contents(__DIR__ . '/stubs/product-entity.json'), true);
+        $id = (int) $data['id'];
+        $data['active'] = 1;
+        $configuration = json_decode(file_get_contents(__DIR__ . '/../docs/examples/necklace-configurator.json'), true);
+        unset($configuration['nameMaxLength']);
+        $database = Illuminate\Database\Capsule\Manager::connection();
+        $database->table('webserviceapi_configurator')->insert([
+            ['id_product' => $id, 'id_shop' => 1, 'active' => 1, 'json' => '{"colors":["#FF0000"]}'],
+            ['id_product' => $id, 'id_shop' => 2, 'active' => 1, 'json' => json_encode($configuration)],
+        ]);
+        $first = new Product($this->http(['products' => [$data]], 1));
+        $http = $this->createMock(HttpServiceInterface::class);
+        $config = new WebserviceConfig('https://shop.test/api');
+        $config->addQueryParams(['id_shop' => 2]);
+        $http->method('getConfig')->willReturn($config);
+        $http->method('toArray')->willReturn(['products' => [$data]]);
+        $http->expects($this->exactly(2))->method('invoke')->willReturnSelf();
+        $second = new Product($http);
+        self::assertSame(['colors' => ['#FF0000']], $first->getProductById($id)->toArray()['associations']['configurator']);
+        $necklace = $second->getProductById($id)->toArray()['associations']['configurator'];
+        self::assertSame('necklace', $necklace['type']);
+        self::assertSame(20, $necklace['nameMaxLength']);
+        self::assertSame(1.5, $necklace['charms'][1]['promotionalPriceEur']);
+        self::assertSame($necklace, $second->getProductById($id)->toArray()['associations']['configurator']);
+        // Refresh the same tag delivered by the module's clear-cache webhook.
+        $database->table('webserviceapi_configurator')->where('id_product', $id)->where('id_shop', 2)->update(['active' => 0]);
+        Product::invalidateCacheTags(['product:' . $id]);
+        self::assertArrayNotHasKey('configurator', $second->getProductById($id)->toArray()['associations']);
+        self::assertSame(['colors' => ['#FF0000']], \PS\Webservice\Domain\Models\PS\Products\ProductConfigurator::activeForShop($id, 1));
+        self::assertNull(\PS\Webservice\Domain\Models\PS\Products\ProductConfigurator::activeForShop($id, 3));
+    }
+
+    public function test_catalog_response_cache_is_isolated_between_configured_shops(): void
+    {
+        $previousEnv = $_ENV['PS_SHOP_ID'] ?? null;
+        $previousServer = $_SERVER['PS_SHOP_ID'] ?? null;
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/products');
+        $handler = new class implements RequestHandlerInterface {
+            public int $calls = 0;
+            public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+            {
+                ++$this->calls;
+                $response = new Response();
+                $response->getBody()->write(json_encode(['shop' => (int) env('PS_SHOP_ID', 1)]));
+                return $response;
+            }
+        };
+        try {
+            // Dotenv populates both sources. env() reads $_SERVER first.
+            $_ENV['PS_SHOP_ID'] = $_SERVER['PS_SHOP_ID'] = '1';
+            $middleware = new CachingMiddleware('products');
+            self::assertSame('{"shop":1}', (string) $middleware->process($request, $handler)->getBody());
+            $_ENV['PS_SHOP_ID'] = $_SERVER['PS_SHOP_ID'] = '2';
+            self::assertSame('{"shop":2}', (string) $middleware->process($request, $handler)->getBody());
+            $_ENV['PS_SHOP_ID'] = $_SERVER['PS_SHOP_ID'] = '1';
+            self::assertSame('HIT', $middleware->process($request, $handler)->getHeaderLine('X-Cache'));
+            self::assertSame(2, $handler->calls);
+        } finally {
+            if ($previousEnv === null) unset($_ENV['PS_SHOP_ID']);
+            else $_ENV['PS_SHOP_ID'] = $previousEnv;
+            if ($previousServer === null) unset($_SERVER['PS_SHOP_ID']);
+            else $_SERVER['PS_SHOP_ID'] = $previousServer;
+        }
     }
 
     public function test_missing_slug_returns_null_without_caching_the_404(): void

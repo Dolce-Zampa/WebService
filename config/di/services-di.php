@@ -46,6 +46,8 @@ $container->set(\PS\Webservice\Service\HttpService::class, function ($c) {
 	        'Authorization' => 'Basic ' . base64_encode(env('WEBSERVICE_KEY') . ':')
         ]
     );
+    $webserviceConfig->addQueryParams(['id_shop' => env('PS_SHOP_ID', 1)]);
+    $webserviceConfig->getShopId(); // Validate the configured scope before issuing requests.
     return new \PS\Webservice\Service\HttpService($webserviceConfig);
 });
 

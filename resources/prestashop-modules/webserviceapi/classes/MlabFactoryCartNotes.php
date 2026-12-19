@@ -76,6 +76,17 @@ class MlabFactoryCartNotes
         }
     }
 
+    public static function updateOwned(Cart $cart, $productId, $combinationId, $customizationId, $notes)
+    {
+        self::assertOwned($cart, $productId, $combinationId, $customizationId);
+        $notes = self::validate($notes);
+        if ($notes === '' || !Db::getInstance()->update('customized_data', ['value' => pSQL($notes, true)],
+            'id_customization = ' . (int) $customizationId . ' AND type = ' . (int) Product::CUSTOMIZE_TEXTFIELD
+            . ' AND `index` = ' . self::fieldId($productId))) {
+            throw new MlabFactoryApiException('Unable to update configurator notes.', 500);
+        }
+    }
+
     public static function get(Cart $cart, $productId, $customizationId)
     {
         if ((int) $customizationId <= 0) {

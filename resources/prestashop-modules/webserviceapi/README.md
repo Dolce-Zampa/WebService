@@ -550,3 +550,39 @@ e negozi; i prezzi specifici globali con `id_product = 0` e le regole carrello
 non sono coperti. Questo controllo rileva il passaggio del tempo: modifiche o
 cancellazioni di prezzi specifici già trascorsi richiedono la normale
 invalidazione al salvataggio o uno svuotamento esplicito della cache.
+
+## Supplementi collana (1.1.5)
+
+Il modello prezzi, la persistenza del supplemento per personalizzazione e l’hook
+`actionProductPriceCalculation` sono documentati in
+[docs/necklace-pricing.md](../../../docs/necklace-pricing.md).
+La funzione collana richiede PrestaShop 9+. Le API di validazione e salvataggio
+sono da collegare in DZ-256 e DZ-257. Aggiornare il modulo dal back office per
+creare la tabella e registrare l’hook prima di collegare queste API.
+
+## Configuratore collana (1.1.6)
+
+Il tipo `necklace` aggiunge catalogo ciondoli, forme, scritte, limite del nome e
+mappatura delle combinazioni per 0, 2, 4 e 6 ciondoli nel JSON del prodotto/negozio.
+Il salvataggio verifica schema e appartenenza delle combinazioni a impatto zero.
+La lettura WebService usa `PS_SHOP_ID`, predefinito a 1.
+Vedere il [contratto del configuratore collana](../../../docs/necklace-configurator.md)
+e il [JSON di esempio](../../../docs/examples/necklace-configurator.json).
+
+## Preventivo collana (1.1.7)
+
+Il controller nativo autenticato `necklacequote` valida la selezione e restituisce
+il prezzo base nativo più i supplementi dal catalogo corrente. Il WebService lo
+espone con `POST /api/product/{id_product}/necklace/quote`.
+Il preventivo è pubblico, in EUR, non persistente e `no-store`.
+Vedere il [contratto API collana](../../../docs/necklace-quotes.md).
+
+## Collana in carrello e ordine (1.1.8)
+
+La personalizzazione nativa conserva le scelte validate e il riferimento
+facoltativo all’anteprima privata. Il checkout ricalcola il supplemento e la
+conferma verifica la riga contro lo snapshot immutabile del pagamento. L’ordine
+conserva una copia indipendente, con note leggibili e dati per l’artigiano.
+
+Eseguire l’upgrade del modulo per creare le tabelle e registrare il nuovo hook.
+Vedere il [contratto carrello e ordine](../../../docs/necklace-cart-order.md).

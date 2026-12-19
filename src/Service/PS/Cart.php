@@ -87,8 +87,9 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'notes' => $cartOptions['notes'] ?? null,
             'op' => 'up'
         ];
+        if (array_key_exists('necklace', $cartOptions)) $products['necklace'] = $cartOptions['necklace'];
         $cartOptions['products'] = [$products];
-        $payload = CartEntity::create($cartOptions, $this);
+        $payload = CartEntity::createForMutation($cartOptions, $this);
 
         try {
             $response = $this->httpService->invoke('POST', [
@@ -164,15 +165,16 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'op' => $op
         ];
 
+        if (array_key_exists('necklace', $product)) $products['necklace'] = $product['necklace'];
         if($isGuest) {
-            $payload = CartEntity::create([
+            $payload = CartEntity::createForMutation([
                 'id' => $cartId,
                 'products' => [$products],
                 'id_guest' => $customerId,
                 'customizations' => $product['customizations'] ?? [],
             ], $this);
         } else {
-            $payload = CartEntity::create([
+            $payload = CartEntity::createForMutation([
                 'id' => $cartId,
                 'products' => [$products],
                 'id_customer' => $customerId,

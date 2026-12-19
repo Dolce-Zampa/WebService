@@ -23,7 +23,7 @@ class webserviceapi extends PaymentModule
     {
         $this->name = 'webserviceapi';
         $this->tab = 'administration';
-        $this->version = '1.1.4';
+        $this->version = '1.1.9';
         $this->author = 'MlabFactory - Marco De Felice';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -39,6 +39,8 @@ class webserviceapi extends PaymentModule
     {
         return parent::install()
             && $this->installConfigurator()
+            && $this->installNecklacePricing()
+            && $this->installNecklaceCart()
             && $this->registerHook('moduleRoutes')
             && $this->registerHook('paymentOptions')
             && $this->registerHook('paymentReturn')
@@ -51,6 +53,31 @@ class webserviceapi extends PaymentModule
             && Configuration::updateValue(self::CONFIG_CHATGPT_IMAGE_PROMPT, '')
             && $this->registerHook('actionGetExtraMailTemplateVars')
             && $this->registerHook('actionEmailSendBefore');
+    }
+
+    public function installNecklacePricing()
+    {
+        require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
+        return MlabNecklacePriceImpact::install() && $this->registerHook('actionProductPriceCalculation');
+    }
+
+    public function hookActionProductPriceCalculation($params)
+    {
+        require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
+        MlabNecklacePriceImpact::apply($params);
+    }
+
+    public function installNecklaceCart()
+    {
+        require_once __DIR__ . '/classes/MlabNecklaceCart.php';
+        require_once __DIR__ . '/classes/MlabNecklacePreview.php';
+        return MlabNecklaceCart::install() && MlabNecklacePreview::install() && $this->registerHook('actionValidateOrder');
+    }
+
+    public function hookActionValidateOrder($params)
+    {
+        require_once __DIR__ . '/classes/MlabNecklaceCart.php';
+        MlabNecklaceCart::captureOrder($params['order'], $params['cart']);
     }
 
     public function installMarketplaceShipping()
@@ -118,7 +145,7 @@ class webserviceapi extends PaymentModule
     {
         $row = Db::getInstance()->getRow('SELECT `active`, `json` FROM `' . _DB_PREFIX_ . 'webserviceapi_configurator`
             WHERE id_product = ' . (int) $productId . ' AND id_shop = ' . (int) $this->context->shop->id);
-        $json = $row ? (string) $row['json'] : '';
+        $json = $row ? MlabFactoryConfigurator::normalizeJson((string) $row['json']) : '';
         return array('configurator_active' => $row ? (bool) $row['active'] : false,
             'configurator_json' => $json);
     }
@@ -138,12 +165,26 @@ class webserviceapi extends PaymentModule
     public function saveProductConfigurator($productId, $active, $json)
     {
         $this->validateConfiguratorJson($json, $active);
+        if ((int) $productId <= 0 || (int) $this->context->shop->id <= 0) {
+            throw new InvalidArgumentException('A saved product and a shop context are required.');
+        }
+        $json = MlabFactoryConfigurator::normalizeJson($json);
+        if ($active && MlabFactoryConfigurator::typeFromJson($json) === MlabFactoryConfigurator::TYPE_NECKLACE) {
+            if (version_compare(_PS_VERSION_, '9.0.0', '<')) {
+                throw new InvalidArgumentException('Necklace pricing requires PrestaShop 9 or later.');
+            }
+            if (Shop::getContext() !== Shop::CONTEXT_SHOP) {
+                throw new InvalidArgumentException('Select a single shop before enabling the necklace configurator.');
+            }
+            MlabNecklaceConfigurator::assertCombinations(json_decode($json), $productId, $this->context->shop->id);
+        }
         if (!Db::getInstance()->execute('INSERT INTO `' . _DB_PREFIX_ . 'webserviceapi_configurator`
             (`id_product`, `id_shop`, `active`, `json`) VALUES (' . (int) $productId . ', '
             . (int) $this->context->shop->id . ', ' . (int) (bool) $active . ", '" . pSQL($json, true) . "')
             ON DUPLICATE KEY UPDATE `active` = VALUES(`active`), `json` = VALUES(`json`)")) {
             throw new PrestaShopException('Unable to save product configurator.');
         }
+        $this->clearProductConfiguratorCache(new Product((int) $productId, false, null, (int) $this->context->shop->id));
     }
 
     public function hookDisplayAdminProductsExtra($params)
@@ -488,9 +529,12 @@ class webserviceapi extends PaymentModule
         $tags[] = [
             "tags" => ["product:" . (int) $product->id],
         ];
-        $tags[] = [
-            "tags" => [sha1((string) $product->name)],
-        ];
+        // Product names are multilingual arrays when loaded without a language ID.
+        foreach ((array) $product->name as $productName) {
+            if (is_string($productName) && $productName !== '') {
+                $tags[] = ["tags" => [sha1($productName)]];
+            }
+        }
         foreach ($categories as $categoryId) {
             $tags[] = [
                 "category" => [$categoryId],

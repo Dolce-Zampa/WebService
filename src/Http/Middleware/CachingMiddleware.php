@@ -40,6 +40,9 @@ class CachingMiddleware implements MiddlewareInterface
         ksort($params);
         $queryParams = http_build_query($params);
         $cacheVersion = $this->tag[0] === 'products' ? 'pricing-v4' : 'pricing-v3';
+        if (in_array($this->tag[0], ['products', 'products,promotions', 'product-reviews', 'search'], true)) {
+            $cacheVersion .= ':shop-' . (int) env('PS_SHOP_ID', 1);
+        }
         $cacheKey = 'api_cache:' . $cacheVersion . ':' . $uri . '?' . $queryParams;
         $tagEstract = $this->extractTagsFromParams($request->getQueryParams());
 

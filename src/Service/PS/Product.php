@@ -22,6 +22,43 @@ class Product extends PrestashopService implements PrestashopServiceInterface
     public const WARM_QUEUE = 'product-cache-warm-jobs';
     public const CACHE_REVISION = 'product-cache:revision';
 
+    /** Never use the cached product snapshot or client amounts to generate a quote. */
+    public function quoteNecklace(int $productId, array $selection): array
+    {
+        $this->httpService->setModuleController('necklacequote', ['id_product' => $productId]);
+        try {
+            $response = $this->httpService->invoke('POST', $selection, [400, 404, 409, 422, 503]);
+        } catch (\Throwable $exception) {
+            throw new NecklaceQuoteException('necklace_pricing_unavailable', 503);
+        }
+        $body = $response->toArray();
+        $status = $response->getHttpCode();
+        $errors = ['invalid_necklace_configuration' => 422, 'necklace_product_unavailable' => 404,
+            'necklace_configurator_unavailable' => 409, 'necklace_pricing_unavailable' => 503];
+        $error = $body['error']['details']['code'] ?? null;
+        if (is_string($error) && isset($errors[$error]) && $errors[$error] === $status) {
+            throw new NecklaceQuoteException($error, $status);
+        }
+        $data = $body['data'] ?? null;
+        if ($response->failed() || $status !== 200 || ($body['success'] ?? false) !== true
+            || !is_array($data) || ($data['productId'] ?? null) !== $productId
+            || ($data['shopId'] ?? null) !== $this->getShopId() || ($data['priceContext'] ?? null) !== 'catalog'
+            || !is_array($data['selection'] ?? null) || !is_array($data['price'] ?? null)
+            || ($data['price']['currency'] ?? null) !== 'EUR') {
+            throw new NecklaceQuoteException('necklace_pricing_unavailable', 503);
+        }
+        foreach (['baseCents', 'supplementCents', 'unitTotalCents', 'lineTotalCents', 'quantity', 'charmCount'] as $field) {
+            if (!isset($data['price'][$field]) || !is_int($data['price'][$field]) || $data['price'][$field] < 0) {
+                throw new NecklaceQuoteException('necklace_pricing_unavailable', 503);
+            }
+        }
+        if ($data['price']['quantity'] < 1 || !in_array($data['price']['charmCount'], [0, 2, 4, 6], true)
+            || !is_array($data['price']['charms'] ?? null) || !is_int($data['price']['roundingAdjustmentCents'] ?? null)) {
+            throw new NecklaceQuoteException('necklace_pricing_unavailable', 503);
+        }
+        return $data;
+    }
+
     /** The global revision is changed only by a full clear; each tag has its own revision. */
     public static function revisionFor(array $tags): string
     {
@@ -46,7 +83,7 @@ class Product extends PrestashopService implements PrestashopServiceInterface
 
     private function productCacheKey(string $key, array $tags): string
     {
-        return 'product-cache:v4:' . $this->contextKey() . ':' . self::revisionFor($tags) . ':' . $key;
+        return 'product-cache:v5:' . $this->contextKey() . ':' . self::revisionFor($tags) . ':' . $key;
     }
 
     /** TTL is in minutes; zero means forever. */

@@ -2,6 +2,8 @@
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
 
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryCartNotes.php';
+require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
+require_once dirname(__FILE__) . '/../../classes/MlabNecklacePreview.php';
 
 class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -52,6 +54,13 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
         }
 
         if ((int) $cart->id > 0) {
+            $hasNecklaces = !empty(MlabNecklaceCart::cartRows($cart));
+            if ($hasNecklaces && $idCustomer <= 0 && $idGuestProvided <= 0) {
+                throw new MlabFactoryApiException('Cart owner is required.', 403);
+            }
+            if ($hasNecklaces && Order::getIdByCartId((int) $cart->id)) {
+                throw new MlabFactoryApiException('Cart is linked to an existing order.', 409);
+            }
             if ($idCustomer > 0 && (int) $cart->id_customer !== $idCustomer) {
                 throw new MlabFactoryApiException(
                     'Cart does not belong to the customer.',
@@ -150,10 +159,12 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             ? (int) $invoiceAddress->id
             : (int) $cart->id_address_invoice;
 
+        $previewAccessKey = null;
         if (!$cart->id) {
             if (!$cart->add()) {
                 throw new MlabFactoryApiException('Unable to create cart.', 500);
             }
+            $previewAccessKey = MlabNecklacePreview::issueOwnerKey($cart);
         } elseif (!$cart->update()) {
             throw new MlabFactoryApiException('Unable to update cart.', 500);
         }
@@ -188,6 +199,14 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             $combinationId = (int) MlabFactoryApiHelper::getValue($productLine, 'id_product_attribute', 0);
             $customizationId = (int) MlabFactoryApiHelper::getValue($productLine, 'id_customization', 0);
             $deliveryAddressId = $cart->id_address_delivery ? (int) $cart->id_address_delivery : 0;
+
+            if (MlabNecklaceCart::applies($cart, $productLine)) {
+                if (!empty($payload['id_cart']) && $idCustomer <= 0 && $idGuestProvided <= 0) {
+                    throw new MlabFactoryApiException('Cart owner is required.', 403);
+                }
+                MlabNecklaceCart::mutate($cart, $productLine);
+                continue;
+            }
 
             // Validazione operatore
             $operation = $productLine['op'] ?? 'up';
@@ -356,7 +375,7 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
 
         return array(
             'message' => !empty($payload['id_cart']) ? 'Cart updated successfully.' : 'Cart created successfully.',
-            'cart' => MlabFactoryApiHelper::serializeCart($cart),
+            'cart' => MlabFactoryApiHelper::serializeCart($cart) + ($previewAccessKey ? ['preview_access_key' => $previewAccessKey] : []),
         );
     }
 

@@ -1,0 +1,19 @@
+{
+  "type": "necklace",
+  "charms": [
+    {"id": "heart", "label": "Cuore", "image": "/img/charms/heart.png"},
+    {"id": "paw", "label": "Zampa", "image": "https://example.com/charms/paw.png", "promotionalPriceEur": 1.50}
+  ],
+  "tagShapes": [
+    {"id": "bone", "label": "Osso"},
+    {"id": "heart", "label": "Cuore"},
+    {"id": "round", "label": "Tonda"}
+  ],
+  "letteringTypes": [
+    {"id": "silver", "label": "Argento"},
+    {"id": "print", "label": "Stampa"},
+    {"id": "gold", "label": "Oro"}
+  ],
+  "nameMaxLength": 20,
+  "combinations": {"0": 101, "2": 102, "4": 103, "6": 104}
+}

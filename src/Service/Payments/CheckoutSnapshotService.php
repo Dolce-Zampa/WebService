@@ -351,7 +351,8 @@ final class CheckoutSnapshotService
             $productId = $this->positiveInteger($product['id_product'] ?? null, 'product ID');
             $quantity = $this->positiveInteger($product['quantity'] ?? null, 'product quantity');
             $unitAmount = $this->minorAmount($product['price_wt'] ?? null, 'product price');
-            $totalAmount = $unitAmount * $quantity;
+            $totalAmount = is_array($product['necklace'] ?? null)
+                ? $this->minorAmount($product['total_wt'] ?? null, 'necklace line total') : $unitAmount * $quantity;
             $sellerId = $this->optionalPositiveInteger($product['id_manufacturer'] ?? null);
             if ($protection !== null && $productId === $protection['product_id']) {
                 if (++$protectionLines !== 1 || $quantity !== 1 || $unitAmount < $protection['price_cents']
@@ -380,6 +381,16 @@ final class CheckoutSnapshotService
                 'name' => (string) ($product['name'] ?? ''),
                 'reference' => (string) ($product['reference'] ?? ''),
             ];
+            if (is_array($product['necklace'] ?? null)) {
+                $necklace = $product['necklace'];
+                $hash = $necklace['configurationHash'] ?? null;
+                if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)) {
+                    throw new \InvalidArgumentException('Invalid necklace snapshot.');
+                }
+                unset($necklace['preview']['url']);
+                $line['necklace'] = $necklace;
+                $line['necklace_hash'] = $hash;
+            }
             $lines[] = $line;
             $productsCents += $totalAmount;
             if ($sellerId !== null) {
@@ -487,7 +498,7 @@ final class CheckoutSnapshotService
                 'quantity' => $line['quantity'],
                 'unit_amount_tax_incl_cents' => $line['unit_amount_tax_incl_cents'],
                 'total_amount_tax_incl_cents' => $line['total_amount_tax_incl_cents'],
-            ], $payload['lines']),
+            ] + (isset($line['necklace_hash']) ? ['necklace_hash' => $line['necklace_hash']] : []), $payload['lines']),
         ];
         if (isset($payload['gift_card'])) {
             $verification['gift_card'] = $payload['gift_card'];
