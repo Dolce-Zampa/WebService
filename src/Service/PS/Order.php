@@ -101,8 +101,14 @@ class Order extends Cart implements PrestashopServiceInterface
             return null;
         }
 
-        $orderData = $response->toArray()['data']['order'] ?? null;
-        $orderData['customer'] = $response->toArray()['data']['customer'] ?? [];
+        $responseData = $response->toArray();
+        $orderData = $responseData['data']['order'] ?? null;
+        if (!is_array($orderData)) {
+            return null;
+        }
+        if (!array_key_exists('customer', $orderData) || $orderData['customer'] === null) {
+            $orderData['customer'] = $responseData['data']['customer'] ?? [];
+        }
 
         return OrderEntity::create($orderData, $this);
     }

@@ -1,0 +1,5 @@
+Dichiarazione di recesso
+
+{declaration_text}
+
+{shop_name}

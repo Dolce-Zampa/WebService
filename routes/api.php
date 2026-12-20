@@ -72,6 +72,13 @@ $app->group('/api', function () use ($app) {
     $app->delete('/api/wishlists', PS\Webservice\Http\Controller\WishlistController::class . ':remove')->add(new \PS\Webservice\Http\Middleware\WishlistAuthenticationMiddleware());
     $app->get('/api/wishlists/shared/{token}', PS\Webservice\Http\Controller\WishlistController::class . ':shared');
 
+    /** Online declarations: identity comes from a verified customer or a short-lived email link. */
+    $app->get('/api/withdrawals/order/{orderId}', PS\Webservice\Http\Controller\WithdrawalController::class . ':order')->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
+    $app->post('/api/withdrawals', PS\Webservice\Http\Controller\WithdrawalController::class . ':submit')->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
+    $app->post('/api/withdrawals/guest-link', PS\Webservice\Http\Controller\WithdrawalController::class . ':guestLink');
+    $app->get('/api/withdrawals/guest', PS\Webservice\Http\Controller\WithdrawalController::class . ':guest');
+    $app->post('/api/withdrawals/guest', PS\Webservice\Http\Controller\WithdrawalController::class . ':submitGuest');
+
     /** Order api */
     $app->get('/api/order/{orderId}', PS\Webservice\Http\Controller\OrderController::class . ':getOrder')->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
     $app->get('/api/order/history/{customerId}', PS\Webservice\Http\Controller\OrderController::class . ':orderHistory')->add(new \PS\Webservice\Http\Middleware\AuthenticationMiddleware());
@@ -124,6 +131,9 @@ $app->post('/api/seller/auth/login', PS\Webservice\Http\Controller\Seller\Seller
 $app->get('/api/seller/health', PS\Webservice\Http\Controller\Seller\SellerController::class . ':healthCheck');
 $app->group('/api/seller', function() use ($app) {
 
+    $app->get('/api/seller/withdrawals', PS\Webservice\Http\Controller\WithdrawalController::class . ':sellerList');
+    $app->patch('/api/seller/withdrawals/{id}', PS\Webservice\Http\Controller\WithdrawalController::class . ':sellerUpdate');
+
     /** Sellet api */
     $app->post('/api/seller/auth/confirm-token', PS\Webservice\Http\Controller\Seller\SellerController::class . ':confirmToken');
     $app->post('/api/seller/auth/refresh', PS\Webservice\Http\Controller\Seller\SellerController::class . ':refresh');
@@ -170,6 +180,10 @@ $app->get('/api/admin/financial-analytics', PS\Webservice\Http\Controller\Financ
 
 $app->post('/api/admin/financial-expenses', PS\Webservice\Http\Controller\FinancialExpenseController::class . ':create')
     ->add($financialEmployeeAuthentication);
+
+$app->post('/api/admin/withdrawals/{id}/assign', PS\Webservice\Http\Controller\WithdrawalController::class . ':adminAssign')->add($financialEmployeeAuthentication)->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
+$app->get('/api/admin/withdrawals', PS\Webservice\Http\Controller\WithdrawalController::class . ':adminList')->add($financialEmployeeAuthentication)->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
+$app->patch('/api/admin/withdrawals/{id}', PS\Webservice\Http\Controller\WithdrawalController::class . ':adminUpdate')->add($financialEmployeeAuthentication)->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
 
 /** Stripe webhook */
 $app->post('/api/webhooks/stripe/checkout', PS\Webservice\Http\Controller\StripeWebhookController::class . ':handleWebhook');

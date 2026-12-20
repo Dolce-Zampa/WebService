@@ -16,6 +16,35 @@ use PS\Webservice\Traits\UseCache;
 class Mailer extends PrestashopService implements PrestashopServiceInterface, MailerInterface {
     use UseCache;
 
+    /** The receipt contains the immutable declaration, not just a link to a mutable webpage. */
+    public function sendWithdrawalMail(string $email, string $kind, array $payload): void
+    {
+        $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        if ($kind === 'guest_link') {
+            $template = 'withdrawal_link';
+            $subject = 'Accedi alla funzione di recesso online';
+            $variables = ['url' => $escape($payload['url'])];
+        } else {
+            $template = 'withdrawal_receipt';
+            $subject = $kind === 'receipt' ? 'Ricevuta della dichiarazione di recesso' : 'Nuova dichiarazione di recesso da gestire';
+            $text = $payload['declaration'] . "\nID: " . $payload['id'] . "\nOrdine: " . $payload['order_reference'] .
+                " (" . $payload['order_id'] . ")\nNome: " . $payload['name'] . "\nEmail: " . $payload['email'] .
+                "\nTrasmissione (UTC): " . $payload['submitted_at'] . "\nBeni interessati:\n";
+            foreach ($payload['items'] as $item) {
+                $text .= '- ' . $item['name'] . ' × ' . $item['quantity'] . ' (riga ' . $item['order_detail_id'] . ', venditore: ' . $item['seller_name'] . ")\n";
+            }
+            $text .= "\n" . $payload['instructions'];
+            $variables = ['declaration_html' => nl2br($escape($text)), 'declaration_text' => $text];
+        }
+        $this->httpService->setUrl('/mailer?debug=true');
+        $result = $this->httpService->invoke('POST', new PayloadServiceData([
+            'subject' => $subject, 'to_email' => $email, 'template' => $template, 'template_vars' => $variables,
+        ]));
+        if ($result->failed() || ($result->toArray()['success'] ?? false) !== true) {
+            throw new \RuntimeException('Withdrawal email delivery was not confirmed.');
+        }
+    }
+
     public function sendRegistrationVerificationMail(string $email, string $token): void
     {
         $url = rtrim((string) env('APP_URL'), '/') . '/register#token=' . rawurlencode($token);
