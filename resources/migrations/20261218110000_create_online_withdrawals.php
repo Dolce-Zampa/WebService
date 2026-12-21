@@ -10,7 +10,7 @@ final class CreateOnlineWithdrawals extends AbstractMigration
     {
         $p = (string) env('PS_TABLE_PREFIX', '');
         $this->table($p . 'dz_withdrawals', ['id' => false, 'primary_key' => ['id']])
-            ->addColumn('id', 'char', ['limit' => 32])
+            ->addColumn('id', 'char', ['limit' => 32, 'null' => false])
             ->addColumn('order_id', 'integer', ['signed' => false])
             ->addColumn('idempotency_key', 'char', ['limit' => 64])
             ->addColumn('payload_hash', 'char', ['limit' => 64])
@@ -20,13 +20,13 @@ final class CreateOnlineWithdrawals extends AbstractMigration
             ->addIndex(['order_id', 'idempotency_key'], ['unique' => true, 'name' => 'uniq_dz_withdrawal_request'])
             ->create();
         $this->table($p . 'dz_withdrawal_items', ['id' => false, 'primary_key' => ['withdrawal_id', 'order_detail_id']])
-            ->addColumn('withdrawal_id', 'char', ['limit' => 32])
-            ->addColumn('order_detail_id', 'integer', ['signed' => false])
+            ->addColumn('withdrawal_id', 'char', ['limit' => 32, 'null' => false])
+            ->addColumn('order_detail_id', 'integer', ['signed' => false, 'null' => false])
             ->addColumn('quantity', 'integer', ['signed' => false])
             ->addColumn('seller_id', 'integer', ['signed' => false, 'null' => true])
             ->addIndex(['order_detail_id'])->addIndex(['seller_id', 'withdrawal_id'])->create();
         $this->table($p . 'dz_withdrawal_sellers', ['id' => false, 'primary_key' => ['withdrawal_id', 'seller_id']])
-            ->addColumn('withdrawal_id', 'char', ['limit' => 32])->addColumn('seller_id', 'integer', ['signed' => false])
+            ->addColumn('withdrawal_id', 'char', ['limit' => 32, 'null' => false])->addColumn('seller_id', 'integer', ['signed' => false, 'null' => false])
             ->addColumn('status', 'string', ['limit' => 24, 'default' => 'received'])
             ->addColumn('updated_at', 'datetime')->create();
         $this->table($p . 'dz_withdrawal_events')
@@ -48,10 +48,10 @@ final class CreateOnlineWithdrawals extends AbstractMigration
             ->addIndex(['delivery_key'], ['unique' => true, 'name' => 'uniq_dz_withdrawal_delivery'])
             ->addIndex(['status', 'available_at'])->create();
         $this->table($p . 'dz_withdrawal_tokens', ['id' => false, 'primary_key' => ['token_hash']])
-            ->addColumn('token_hash', 'char', ['limit' => 64])->addColumn('order_id', 'integer', ['signed' => false])
+            ->addColumn('token_hash', 'char', ['limit' => 64, 'null' => false])->addColumn('order_id', 'integer', ['signed' => false])
             ->addColumn('expires_at', 'datetime')->addColumn('created_at', 'datetime')->create();
         $this->table($p . 'dz_withdrawal_rate_limits', ['id' => false, 'primary_key' => ['bucket_key', 'bucket_at']])
-            ->addColumn('bucket_key', 'char', ['limit' => 64])->addColumn('bucket_at', 'datetime')
+            ->addColumn('bucket_key', 'char', ['limit' => 64, 'null' => false])->addColumn('bucket_at', 'datetime', ['null' => false])
             ->addColumn('attempts', 'integer', ['default' => 0])->create();
     }
 
