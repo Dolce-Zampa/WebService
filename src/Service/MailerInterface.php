@@ -18,6 +18,9 @@ interface MailerInterface
 
     public function sendReviewRequestMail(string $email, string $firstname, int $idOrder): void;
 
+    /** @param list<string> $products */
+    public function sendOrderDelayMail(string $email, string $firstname, string $orderReference, array $products): void;
+
     public function sendWeeklySellerFinancialSummary(string $email, string $sellerName, WeeklySellerFinancialSummary $summary): void;
 
     /** @param array<int, array{name: string, quantity: int, amount: string, details?: array<int, string>}> $items */

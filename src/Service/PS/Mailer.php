@@ -266,6 +266,30 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
         }
     }
 
+    public function sendOrderDelayMail(string $email, string $firstname, string $orderReference, array $products): void
+    {
+        $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $this->httpService->setUrl('/mailer?debug=true');
+        $result = $this->httpService->invoke('POST', new PayloadServiceData([
+            'subject' => 'Un aggiornamento sui tempi del tuo ordine Dolce & Zampa',
+            'to_email' => $email,
+            'to_name' => $firstname,
+            'template' => TemplateMail::ORDER_DELAY->value,
+            'template_vars' => [
+                'firstname' => $firstname,
+                'firstname_html' => $escape($firstname),
+                'order_reference' => $orderReference,
+                'order_reference_html' => $escape($orderReference),
+                'delayed_products_html' => '<ul><li>' . implode('</li><li>', array_map($escape, $products)) . '</li></ul>',
+                'delayed_products_text' => implode("\n", array_map(static fn (string $name): string => '- ' . $name, $products)),
+            ],
+        ]));
+
+        if ($result->failed() || ($result->toArray()['success'] ?? false) !== true) {
+            throw new \RuntimeException('Unable to send order delay notice.');
+        }
+    }
+
     public function sendWeeklySellerFinancialSummary(string $email, string $sellerName, WeeklySellerFinancialSummary $summary): void
     {
         try {

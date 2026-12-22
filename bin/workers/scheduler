@@ -30,6 +30,7 @@ use Symfony\Component\Scheduler\Messenger\SchedulerTransport;
 
 /** @var \DI\Container $container */
 $handler                = $container->get(SendReviewRequestMailMessageHandler::class);
+$orderDelayHandler      = $container->get(\PS\Webservice\Commands\Scheduler\SendOrderDelayMailMessageHandler::class);
 $generateSitemapHandler = $container->get(GenerateSitemapHandler::class);
 
 $warmProductCacheHandler = $container->get(\PS\Webservice\Commands\Scheduler\WarmProductCacheMessageHandler::class);
@@ -49,6 +50,7 @@ $bus = new MessageBus([
         \PS\Webservice\Commands\Scheduler\SyncInpostPointsMessage::class => [$inpostHandler],
         \PS\Webservice\Commands\Scheduler\WarmProductCacheMessage::class => [$warmProductCacheHandler],
         \PS\Webservice\Commands\Scheduler\SendReviewRequestMailMessage::class => [$handler],
+        \PS\Webservice\Commands\Scheduler\SendOrderDelayMailMessage::class => [$orderDelayHandler],
         \PS\Webservice\Commands\Scheduler\GenerateSitemap::class => [$generateSitemapHandler],
         \PS\Webservice\Commands\Scheduler\SendWeeklySellerFinancialSummaryMessage::class => [$weeklySellerSummaryHandler],
         \PS\Webservice\Commands\Scheduler\RetryPendingStripeConnectTransfersMessage::class => [$retryPendingStripeConnectTransfersHandler],
