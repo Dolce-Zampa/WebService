@@ -87,6 +87,9 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'notes' => $cartOptions['notes'] ?? null,
             'op' => 'up'
         ];
+        if (array_key_exists('harness', $cartOptions)) {
+            $products['harness'] = $cartOptions['harness'];
+        }
         $cartOptions['products'] = [$products];
         $payload = CartEntity::create($cartOptions, $this);
 
@@ -100,6 +103,8 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         }
 
         if($response->failed()) {
+            $harnessError = HarnessQuoteException::fromModule($response->toArray(), $response->getHttpCode());
+            if ($harnessError !== null) throw $harnessError;
             Log::error('Failed to create cart', ['status' => $response->getHttpCode()]);
             throw new PrestashopConnectorException($response);
         }
@@ -163,6 +168,9 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'notes' => $product['notes'] ?? null,
             'op' => $op
         ];
+        if (array_key_exists('harness', $product)) {
+            $products['harness'] = $product['harness'];
+        }
 
         if($isGuest) {
             $payload = CartEntity::create([
@@ -190,6 +198,8 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         }
 
         if($response->failed()) {
+            $harnessError = HarnessQuoteException::fromModule($response->toArray(), $response->getHttpCode());
+            if ($harnessError !== null) throw $harnessError;
             if ($response->getHttpCode() === 404) {
                 throw new CartUpdateNotFoundException($response);
             }

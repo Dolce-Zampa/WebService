@@ -57,6 +57,21 @@ class ProductController extends Controller
         );
     }
 
+    public function harnessQuote(Request $request, Response $response, array $args): Response
+    {
+        $productId = filter_var($args['id_product'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $selection = $request->getParsedBody();
+        if ($productId === false || !is_array($selection)) {
+            return response(['error' => 'Invalid harness request.', 'code' => 'invalid_harness_configuration'], 422)
+                ->withHeader('Cache-Control', 'no-store');
+        }
+        try {
+            $this->productService->quoteHarness($productId, $selection);
+        } catch (\PS\Webservice\Service\PS\HarnessQuoteException $error) {
+            return response($error->payload(), $error->getCode())->withHeader('Cache-Control', 'no-store');
+        }
+    }
+
     public function featuredProducts(Request $request, Response $response)
     {
         $featuredProducts = $this->productService->getFeaturedProducts();

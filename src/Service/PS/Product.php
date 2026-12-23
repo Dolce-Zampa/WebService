@@ -22,6 +22,20 @@ class Product extends PrestashopService implements PrestashopServiceInterface
     public const WARM_QUEUE = 'product-cache-warm-jobs';
     public const CACHE_REVISION = 'product-cache:revision';
 
+    /** Quote against the current per-shop module data, without product cache. */
+    public function quoteHarness(int $productId, array $selection): never
+    {
+        $this->httpService->setModuleController('harnessquote', ['id_product' => $productId]);
+        $result = $this->httpService->invoke('POST', $selection, [404, 409, 422, 503]);
+        $error = HarnessQuoteException::fromModule($result->toArray(), $result->getHttpCode());
+        if ($error !== null) {
+            throw $error;
+        }
+        // No success tariff exists until DZ-243 supplies approved calculations.
+        // Do not accept an unrecognized or older upstream success payload.
+        throw new HarnessQuoteException('harness_pricing_unavailable');
+    }
+
     /** The global revision is changed only by a full clear; each tag has its own revision. */
     public static function revisionFor(array $tags): string
     {

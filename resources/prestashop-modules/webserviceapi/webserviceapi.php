@@ -23,7 +23,7 @@ class webserviceapi extends PaymentModule
     {
         $this->name = 'webserviceapi';
         $this->tab = 'administration';
-        $this->version = '1.1.4';
+        $this->version = '1.1.5';
         $this->author = 'MlabFactory - Marco De Felice';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -644,6 +644,12 @@ class webserviceapi extends PaymentModule
                 'rule' => 'api/carts',
                 'keywords' => array(),
                 'controller' => 'cart',
+                'params' => $params,
+            ),
+            'module-webserviceapi-harnessquote' => array(
+                'rule' => 'api/harness_quote',
+                'keywords' => array(),
+                'controller' => 'harnessquote',
                 'params' => $params,
             ),
             'module-webserviceapi-order' => array(

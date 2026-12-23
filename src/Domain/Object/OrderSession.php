@@ -131,6 +131,9 @@ class OrderSession implements ObjectInterface
     /** Creates a payment line from an ownership-checked, server-fetched PrestaShop cart. */
     public function addCartLineItem(array $product): void
     {
+        if (!empty($product['requires_harness_quote'])) {
+            throw new \PS\Webservice\Service\PS\HarnessQuoteException('harness_pricing_unavailable');
+        }
         if (!isset($product['price_wt']) || !is_numeric($product['price_wt']) ||
             !is_finite((float) $product['price_wt']) || (float) $product['price_wt'] < 0 ||
             (int) ($product['quantity'] ?? 0) <= 0) {

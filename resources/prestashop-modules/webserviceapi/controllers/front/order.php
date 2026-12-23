@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
+require_once dirname(__FILE__) . '/../../classes/MlabFactoryHarnessQuote.php';
 
 class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -30,6 +31,8 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         if (!count($cart->getProducts())) {
             throw new MlabFactoryApiException('Cart is empty.', 422, array('id_cart' => (int) $cart->id));
         }
+        (new MlabFactoryHarnessQuote($this->module, (int) $cart->id_shop))
+            ->assertOrderAllowed($cart->getProducts());
 
         // Determine if this is a guest or registered customer
         $isGuest = (int) $cart->id_customer === 0 && (int) $cart->id_guest > 0;
