@@ -22,9 +22,14 @@ final class OrderDelayMailTest extends TestCase
     private Manager $db;
     private OrderDelayNotificationRepository $orders;
     private DateTimeImmutable $now;
+    private ?Manager $previousGlobalDatabase;
+    private mixed $previousFacadeApplication;
 
     protected function setUp(): void
     {
+        parent::setUp();
+        $this->previousGlobalDatabase = (new ReflectionProperty(Manager::class, 'instance'))->getValue();
+        $this->previousFacadeApplication = Facade::getFacadeApplication();
         $this->db = new Manager();
         // Exercise all joins, subqueries and claims with a real PrestaShop-style prefix.
         $this->db->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'ps_']);
@@ -78,6 +83,15 @@ final class OrderDelayMailTest extends TestCase
         $this->now = new DateTimeImmutable('2026-12-22 09:00:00 Europe/Rome');
         Facade::clearResolvedInstances();
         Facade::setFacadeApplication(['log' => new NullLogger()]);
+    }
+
+    protected function tearDown(): void
+    {
+        // Keep later tests' Capsule queries on the same database as Eloquent.
+        (new ReflectionProperty(Manager::class, 'instance'))->setValue(null, $this->previousGlobalDatabase);
+        Facade::clearResolvedInstances();
+        Facade::setFacadeApplication($this->previousFacadeApplication);
+        parent::tearDown();
     }
 
     public function test_groups_late_products_in_one_notice_and_does_not_send_it_again(): void
