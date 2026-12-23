@@ -1,0 +1,13 @@
+Ciao {firstname},
+
+ti scriviamo per aggiornarti sul tuo ordine {order_reference}.
+
+La produzione dei seguenti articoli sta richiedendo qualche giorno in più del previsto:
+{delayed_products_text}
+
+Ci scusiamo per questo piccolo ritardo. Sappiamo quanto sia importante ricevere il tuo ordine e ti avviseremo appena sarà spedito.
+
+Per qualsiasi domanda puoi rispondere a questa email.
+
+Grazie per la pazienza,
+il team Dolce & Zampa

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Un aggiornamento sul tuo ordine | {shop_name}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F7F3EC;font-family:Arial,Helvetica,sans-serif;color:#4F463B;">
+    <table role="presentation" width="100%" style="border-collapse:collapse;background-color:#F7F3EC;">
+        <tr><td align="center" style="padding:30px 12px;">
+            <table role="presentation" width="600" style="width:100%;max-width:600px;border-collapse:collapse;background-color:#FFFFFF;">
+                <tr><td align="center" style="padding:30px 24px;background-color:#C8AE8A;color:#FFFFFF;font-size:26px;font-weight:bold;">{shop_name}</td></tr>
+                <tr><td style="padding:30px;font-size:16px;line-height:1.7;">
+                    <p>Ciao {firstname_html},</p>
+                    <p>ti scriviamo per aggiornarti sul tuo ordine <strong>{order_reference_html}</strong>.</p>
+                    <p>La produzione dei seguenti articoli sta richiedendo qualche giorno in più del previsto:</p>
+                    {delayed_products_html}
+                    <p>Ci scusiamo per questo piccolo ritardo. Sappiamo quanto sia importante ricevere il tuo ordine e ti avviseremo appena sarà spedito.</p>
+                    <p>Per qualsiasi domanda puoi rispondere a questa email.</p>
+                    <p>Grazie per la pazienza,<br>il team Dolce &amp; Zampa</p>
+                </td></tr>
+            </table>
+        </td></tr>
+    </table>
+</body>
+</html>

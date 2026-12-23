@@ -26,6 +26,7 @@ final class AppScheduleProvider implements ScheduleProviderInterface
             ->add(RecurringMessage::cron('* * * * *', new RecoverGiftCardCheckoutsMessage()))
             ->add(RecurringMessage::cron('0 4 * * *', new ReconcileProductIndexMessage(), 'Europe/Rome'))
             ->add(RecurringMessage::cron('0 3 * * *', new WarmProductCacheMessage(), 'Europe/Rome'))
+            ->add(RecurringMessage::cron('0 9 * * *', new SendOrderDelayMailMessage(), 'Europe/Rome'))
             ->add(
                 // Esegue ogni giorno alla mezzanotte (Europe/Rome)
                 RecurringMessage::cron('0 0 * * *', new SendReviewRequestMailMessage())

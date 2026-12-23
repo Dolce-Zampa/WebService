@@ -177,7 +177,7 @@ class webserviceapimailerModuleFrontController extends MlabFactoryApiBaseModuleF
 
     private function templateBasePath($template)
     {
-        return in_array($template, array('stripe_bank_transfer', 'registration_verification', 'withdrawal_link', 'withdrawal_receipt'), true) ? dirname(__FILE__) . '/../../mails/' : $this->getTemplatePath('');
+        return in_array($template, array('stripe_bank_transfer', 'registration_verification', 'withdrawal_link', 'withdrawal_receipt', 'order_delay'), true) ? dirname(__FILE__) . '/../../mails/' : $this->getTemplatePath('');
     }
 
     /**

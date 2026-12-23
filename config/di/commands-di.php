@@ -2,6 +2,13 @@
 
 // Definizioni di Dependency Injection per i comandi Symfony Console.
 
+$container->set(\PS\Webservice\Commands\SendOrderDelayMailCommand::class, function ($c) {
+    return new \PS\Webservice\Commands\SendOrderDelayMailCommand(
+        $c->get(\PS\Webservice\Repositories\OrderDelayNotificationRepository::class),
+        $c->get(\PS\Webservice\Service\MailerInterface::class)
+    );
+});
+
 $container->set('sitemap.http', function () { return new \GuzzleHttp\Client(); });
 $container->set(\PS\Webservice\Commands\GenerateSitemap::class, function ($c) {
     return new \PS\Webservice\Commands\GenerateSitemap(
