@@ -205,6 +205,11 @@ class HttpService implements HttpServiceInterface
         return $this->config;
     }
 
+    public function cacheContext(): string
+    {
+        return $this->config->cacheContext();
+    }
+
     public function setMultipartData(array $multipartData): void
     {
         $this->multipartData = $multipartData;

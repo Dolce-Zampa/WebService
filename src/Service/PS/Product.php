@@ -41,7 +41,9 @@ class Product extends PrestashopService implements PrestashopServiceInterface
 
     private function contextKey(): string
     {
-        return hash('sha256', $this->httpService->getConfig()->toJson() . $this->httpService->getConfig()->getQueryParams());
+        // Credential-free context: token/key rotation must not change cache keys.
+        // Query params are kept for isolation between different request contexts.
+        return hash('sha256', $this->httpService->cacheContext() . '|' . $this->httpService->getConfig()->getQueryParams());
     }
 
     private function productCacheKey(string $key, array $tags): string
