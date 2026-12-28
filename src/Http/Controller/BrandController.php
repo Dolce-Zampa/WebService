@@ -18,11 +18,11 @@ class BrandController extends Controller
 
     public function brandList(Request $request, Response $response, array $argv): Response
     {
-        $id = $argv['id_manufacturer'];
-        $category = $this->brandService->brandsList([
-            'display' => 'full',
-            'filter[id]' => $id
-        ]);;
+        $options = ['display' => 'full'];
+        if (isset($argv['id_manufacturer'])) {
+            $options['filter[id]'] = $argv['id_manufacturer'];
+        }
+        $category = $this->brandService->brandsList($options);
 
         if (is_null($category)) {
             return response([], 404);

@@ -30,6 +30,12 @@ final class InpostCheckoutFlowTest extends TestCase
         $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         $db->setAsGlobal();
         $db->bootEloquent();
+        $db->schema()->create('country', function ($t): void { $t->integer('id_country')->primary(); $t->string('iso_code'); });
+        $db->schema()->create('state', function ($t): void {
+            $t->integer('id_state')->primary(); $t->integer('id_country'); $t->string('name'); $t->string('iso_code');
+        });
+        $db->table('country')->insert(['id_country' => 42, 'iso_code' => 'IT']);
+        $db->table('state')->insert(['id_state' => 88, 'id_country' => 42, 'name' => 'Milano', 'iso_code' => 'MI']);
         $db->schema()->create('inpost_sync', function ($t): void { $t->integer('id')->primary(); $t->dateTime('last_success_at'); });
         $db->schema()->create('inpost_points', function ($t): void {
             $t->string('point_id')->primary(); $t->string('address'); $t->string('city'); $t->string('postal_code'); $t->string('province');

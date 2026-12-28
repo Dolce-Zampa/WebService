@@ -108,19 +108,21 @@ final class SellerSaleNotificationService
                 $join->where('seller.id_manufacturer', '=', $manualSellerId);
             });
         } else {
-            $query->join('product as product', 'product.id_product', '=', 'detail.product_id')
-                ->join('manufacturer as seller', 'seller.id_manufacturer', '=', 'product.id_manufacturer');
+            $query->leftJoin('product as product', 'product.id_product', '=', 'detail.product_id')
+                ->leftJoin('manufacturer as seller', 'seller.id_manufacturer', '=', 'product.id_manufacturer');
         }
         $rows = $query->where('orders.id_order', $orderId)
-            ->whereNotNull('seller.email')
+            ->orderBy('detail.id_order_detail')
             ->select([
                 'orders.id_order', 'orders.id_cart', 'orders.id_lang', 'orders.reference', 'orders.date_add',
+                'orders.total_paid_tax_incl', 'orders.total_shipping_tax_incl', 'orders.total_wrapping_tax_incl',
                 'seller.id_manufacturer as seller_id', 'seller.email as seller_email', 'seller.name as seller_name',
-                'detail.product_id', 'detail.product_attribute_id', 'detail.product_name', 'detail.product_quantity',
+                'detail.id_order_detail', 'detail.product_id', 'detail.product_attribute_id', 'detail.product_name', 'detail.product_quantity',
                 'detail.total_price_tax_incl', 'detail.unit_price_tax_incl',
             ])
             ->get();
 
+        $lineAmounts = $this->paidLineAmounts($rows);
         $variantDetails = $this->variantDetails($rows);
         $customizationDetails = $this->customizationDetails($rows);
         $sales = [];
@@ -149,7 +151,7 @@ final class SellerSaleNotificationService
             }
 
             $quantity = max(1, (int) $row->product_quantity);
-            $lineAmount = $this->lineAmount($row, $quantity);
+            $lineAmount = $lineAmounts[(int) $row->id_order_detail];
             $detailKey = $this->itemDetailKey((int) $row->product_id, (int) $row->product_attribute_id);
             $sales[$sellerId]['items'][] = [
                 'name' => (string) $row->product_name,
@@ -306,6 +308,44 @@ final class SellerSaleNotificationService
         }
 
         return number_format((float) $amount, 2, '.', '');
+    }
+
+    /**
+     * Order detail totals already include product-specific reductions, but a
+     * cart rule reduces the order total without reducing those line totals.
+     * Allocate the paid product total across every order line, including lines
+     * without an email recipient, so seller emails reconcile to the order.
+     *
+     * @param iterable<object> $rows
+     * @return array<int, string>
+     */
+    private function paidLineAmounts(iterable $rows): array
+    {
+        $gross = [];
+        $order = null;
+        foreach ($rows as $row) {
+            $order ??= $row;
+            $gross[(int) $row->id_order_detail] = (int) round((float) $this->lineAmount($row, max(1, (int) $row->product_quantity)) * 100);
+        }
+        if ($order === null) {
+            return [];
+        }
+
+        $grossTotal = array_sum($gross);
+        $paidProducts = (int) round(((float) $order->total_paid_tax_incl
+            - (float) $order->total_shipping_tax_incl
+            - (float) $order->total_wrapping_tax_incl) * 100);
+        $remainingPaid = max(0, min($grossTotal, $paidProducts));
+        $remainingGross = $grossTotal;
+        $amounts = [];
+        foreach ($gross as $detailId => $grossCents) {
+            $paidCents = $remainingGross === 0 ? 0 : intdiv($remainingPaid * $grossCents, $remainingGross);
+            $remainingPaid -= $paidCents;
+            $remainingGross -= $grossCents;
+            $amounts[$detailId] = number_format($paidCents / 100, 2, '.', '');
+        }
+
+        return $amounts;
     }
 
     /** @param array<string, mixed> $sale */

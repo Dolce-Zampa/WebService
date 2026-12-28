@@ -2,6 +2,13 @@
 
 // Definizioni di Dependency Injection per lo scheduler Symfony.
 
+$container->set(\PS\Webservice\Commands\Scheduler\SendOrderDelayMailMessageHandler::class, function ($c) {
+    return new \PS\Webservice\Commands\Scheduler\SendOrderDelayMailMessageHandler(
+        $c->get(\PS\Webservice\Commands\SendOrderDelayMailCommand::class),
+        filter_var(env('ORDER_DELAY_NOTIFICATIONS_ENABLED', false), FILTER_VALIDATE_BOOLEAN)
+    );
+});
+
 $container->set(\PS\Webservice\Commands\Scheduler\SyncInpostPointsMessageHandler::class, function ($c) {
     return new \PS\Webservice\Commands\Scheduler\SyncInpostPointsMessageHandler(
         $c->get(\PS\Webservice\Service\PickupPoints\InpostCatalog::class),
@@ -70,4 +77,8 @@ $container->set(\PS\Webservice\Commands\Scheduler\RetryQueuedStripeConnectTransf
     return new \PS\Webservice\Commands\Scheduler\RetryQueuedStripeConnectTransferAllocationsMessageHandler(
         $c->get(\PS\Webservice\Commands\RetryQueuedStripeConnectTransferAllocationsCommand::class)
     );
+});
+
+$container->set(\PS\Webservice\Commands\Scheduler\RetryWithdrawalMailMessageHandler::class, function ($c) {
+    return new \PS\Webservice\Commands\Scheduler\RetryWithdrawalMailMessageHandler($c->get(\PS\Webservice\Service\Withdrawal\WithdrawalService::class));
 });

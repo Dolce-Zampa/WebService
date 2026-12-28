@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PS\Webservice\Service\PS;
 
 use PS\Webservice\Domain\Entities\CustomerEntity;
+use PS\Webservice\Domain\Object\CustomerAddresses;
 use PS\Webservice\Service\HttpServiceInterface;
 use Illuminate\Support\Facades\Log;
 use PS\Webservice\Traits\UuidGenerator;
@@ -13,9 +14,10 @@ class Customer extends PrestashopService implements PrestashopServiceInterface
 {
     use UuidGenerator;
 
-    public function register(CustomerEntity $customer): CustomerEntity
+    public function register(CustomerEntity $customer): ?CustomerEntity
     {
-        $loginData = $this->post('/register?noc_cache=1', $customer, 'register', $customer->toArray()['customer']['email'] ?? null);
+        $this->requireAccountPassword($customer);
+        $loginData = $this->post('/register?noc_cache=1', $customer, 'register', $customer->email);
         $data = $loginData->toArray();
 
         if(empty($data['data']['customer'])) {
@@ -23,13 +25,16 @@ class Customer extends PrestashopService implements PrestashopServiceInterface
         }
 
         $customerData = $data['data']['customer'];
-        $customerData['delivery_address'] = $data['data']['addresses'][0];
+        $addresses = CustomerAddresses::fromPayload($data['data']);
+        $customerData['delivery_address'] = $addresses['delivery_address'];
+        $customerData['invoice_address'] = $addresses['invoice_address'];
         return CustomerEntity::create($customerData, $this);
     }
 
-    public function createCustomer(CustomerEntity $customer): CustomerEntity
+    public function createCustomer(CustomerEntity $customer): ?CustomerEntity
     {
-        $loginData =  $this->post('/customers?noc_cache=1', $customer, 'create', $customer->toArray()['customer']['email'] ?? null);
+        $this->requireAccountPassword($customer);
+        $loginData =  $this->post('/customers?noc_cache=1', $customer, 'create', $customer->email);
         $data = $loginData->toArray();
 
         if(empty($data['data']['customer'])) {
@@ -37,7 +42,9 @@ class Customer extends PrestashopService implements PrestashopServiceInterface
         }
 
         $customerData = $data['data']['customer'];
-        $customerData['delivery_address'] = $data['data']['addresses'][0];
+        $addresses = CustomerAddresses::fromPayload($data['data']);
+        $customerData['delivery_address'] = $addresses['delivery_address'];
+        $customerData['invoice_address'] = $addresses['invoice_address'];
         return CustomerEntity::create($customerData, $this);
     }
 
@@ -54,8 +61,9 @@ class Customer extends PrestashopService implements PrestashopServiceInterface
         }
 
         $customerData = $data['data']['customer'];
-        $customerData['phone'] = $data['data']['addresses'][0]['phone'];
-        $customerData['delivery_address'] = $data['data']['addresses'][0];
+        $addresses = CustomerAddresses::fromPayload($data['data']);
+        $customerData['delivery_address'] = $addresses['delivery_address'];
+        $customerData['invoice_address'] = $addresses['invoice_address'];
         return CustomerEntity::create($customerData, $this);
     }
 
@@ -100,6 +108,13 @@ class Customer extends PrestashopService implements PrestashopServiceInterface
         return $this->invoke('POST', '/logout?noc_cache=1', [], 'logout customer');
     }
 
+    private function requireAccountPassword(CustomerEntity $customer): void
+    {
+        if (!is_string($customer->password) || trim($customer->password) === '') {
+            throw new \InvalidArgumentException('A non-empty customer password is required to create an account');
+        }
+    }
+
     /**
      * @param array<string, mixed>|CustomerEntity $payload
      */
@@ -116,7 +131,7 @@ class Customer extends PrestashopService implements PrestashopServiceInterface
         $this->httpService->setUrl($url);
 
         try {
-            $requestPayload = $payload;
+            $requestPayload = $payload instanceof CustomerEntity ? $payload->generatePayload() : $payload;
             if (strtoupper($method) === 'GET') {
                 $requestPayload = [];
             }

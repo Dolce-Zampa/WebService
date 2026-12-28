@@ -36,6 +36,9 @@ final class SellerSaleNotificationServiceTest extends TestCase
             $table->string('reference', 64);
             $table->unsignedInteger('current_state');
             $table->dateTime('date_add');
+            $table->decimal('total_paid_tax_incl', 20, 6);
+            $table->decimal('total_shipping_tax_incl', 20, 6);
+            $table->decimal('total_wrapping_tax_incl', 20, 6);
         });
         $schema->create('order_detail', function ($table): void {
             $table->increments('id_order_detail');
@@ -115,6 +118,9 @@ final class SellerSaleNotificationServiceTest extends TestCase
             'reference' => 'ORDER-501',
             'current_state' => 2,
             'date_add' => '2026-10-09 09:00:00',
+            'total_paid_tax_incl' => '32.50',
+            'total_shipping_tax_incl' => '0.00',
+            'total_wrapping_tax_incl' => '0.00',
         ]);
         DB::table('manufacturer')->insert([
             ['id_manufacturer' => 11, 'email' => 'one@example.test', 'name' => 'Venditore uno'],
@@ -196,6 +202,39 @@ final class SellerSaleNotificationServiceTest extends TestCase
         self::assertSame('2026-10-09 10:30:00', $deliveries['one@example.test']['finalizedAt']);
         self::assertSame(2, DB::table('seller_sale_notification_logs')->where('status', 'sent')->count());
         self::assertSame(1, DB::table('seller_sale_notification_logs')->where('id_manufacturer', 11)->value('attempts'));
+    }
+
+    public function test_allocates_order_discount_across_multiple_items_and_sellers(): void
+    {
+        DB::table('order_detail')->insert([
+            'id_order' => 501,
+            'product_id' => 101,
+            'product_attribute_id' => 0,
+            'product_name' => 'Prodotto tre',
+            'product_quantity' => 1,
+            'total_price_tax_incl' => '4.00',
+            'unit_price_tax_incl' => '4.00',
+        ]);
+        // The €7.30 cart discount is reflected in the paid order total,
+        // while the order_detail rows retain their pre-coupon prices.
+        DB::table('orders')->where('id_order', 501)->update([
+            'total_paid_tax_incl' => '34.20',
+            'total_shipping_tax_incl' => '5.00',
+        ]);
+
+        $deliveries = [];
+        $mailer = $this->createMock(MailerInterface::class);
+        $mailer->expects(self::exactly(2))->method('sendSellerSaleNotification')
+            ->willReturnCallback(function (string $email, string $sellerName, string $reference, string $date, array $items, string $amount) use (&$deliveries): void {
+                $deliveries[$email] = ['items' => $items, 'amount' => $amount];
+            });
+
+        (new SellerSaleNotificationService($this->db, $mailer))->notifyFinalizedSalesForOrder(501);
+
+        self::assertSame('22.40', $deliveries['one@example.test']['amount']);
+        self::assertSame(['19.20', '3.20'], array_column($deliveries['one@example.test']['items'], 'amount'));
+        self::assertSame('6.80', $deliveries['two@example.test']['amount']);
+        self::assertSame(['6.80'], array_column($deliveries['two@example.test']['items'], 'amount'));
     }
 
     public function test_failed_delivery_is_retried_without_creating_another_journal_row(): void

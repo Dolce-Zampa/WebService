@@ -2,12 +2,20 @@
 
 // Definizioni di Dependency Injection per i comandi Symfony Console.
 
+$container->set(\PS\Webservice\Commands\SendOrderDelayMailCommand::class, function ($c) {
+    return new \PS\Webservice\Commands\SendOrderDelayMailCommand(
+        $c->get(\PS\Webservice\Repositories\OrderDelayNotificationRepository::class),
+        $c->get(\PS\Webservice\Service\MailerInterface::class)
+    );
+});
+
 $container->set('sitemap.http', function () { return new \GuzzleHttp\Client(); });
 $container->set(\PS\Webservice\Commands\GenerateSitemap::class, function ($c) {
     return new \PS\Webservice\Commands\GenerateSitemap(
         $c->get('sitemap.http'), (string) env('SITEMAP_CRON_URL', '')
     );
-  
+});
+
 $container->set(\PS\Webservice\Commands\ReconcileStripeFeesCommand::class, function ($c) {
     return new \PS\Webservice\Commands\ReconcileStripeFeesCommand($c->get(\PS\Webservice\Http\Controller\StripeWebhookController::class));
 });
@@ -148,4 +156,8 @@ $container->set(\PS\Webservice\Commands\ClearProductCacheCommand::class, functio
     return new \PS\Webservice\Commands\ClearProductCacheCommand(
         $c->get(\PS\Webservice\Service\PS\Product::class)
     );
+});
+
+$container->set(\PS\Webservice\Commands\RetryWithdrawalMailCommand::class, function ($c) {
+    return new \PS\Webservice\Commands\RetryWithdrawalMailCommand($c->get(\PS\Webservice\Service\Withdrawal\WithdrawalService::class));
 });

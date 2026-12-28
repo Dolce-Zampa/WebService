@@ -16,6 +16,35 @@ use PS\Webservice\Traits\UseCache;
 class Mailer extends PrestashopService implements PrestashopServiceInterface, MailerInterface {
     use UseCache;
 
+    /** The receipt contains the immutable declaration, not just a link to a mutable webpage. */
+    public function sendWithdrawalMail(string $email, string $kind, array $payload): void
+    {
+        $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        if ($kind === 'guest_link') {
+            $template = 'withdrawal_link';
+            $subject = 'Accedi alla funzione di recesso online';
+            $variables = ['url' => $escape($payload['url'])];
+        } else {
+            $template = 'withdrawal_receipt';
+            $subject = $kind === 'receipt' ? 'Ricevuta della dichiarazione di recesso' : 'Nuova dichiarazione di recesso da gestire';
+            $text = $payload['declaration'] . "\nID: " . $payload['id'] . "\nOrdine: " . $payload['order_reference'] .
+                " (" . $payload['order_id'] . ")\nNome: " . $payload['name'] . "\nEmail: " . $payload['email'] .
+                "\nTrasmissione (UTC): " . $payload['submitted_at'] . "\nBeni interessati:\n";
+            foreach ($payload['items'] as $item) {
+                $text .= '- ' . $item['name'] . ' × ' . $item['quantity'] . ' (riga ' . $item['order_detail_id'] . ', venditore: ' . $item['seller_name'] . ")\n";
+            }
+            $text .= "\n" . $payload['instructions'];
+            $variables = ['declaration_html' => nl2br($escape($text)), 'declaration_text' => $text];
+        }
+        $this->httpService->setUrl('/mailer?debug=true');
+        $result = $this->httpService->invoke('POST', new PayloadServiceData([
+            'subject' => $subject, 'to_email' => $email, 'template' => $template, 'template_vars' => $variables,
+        ]));
+        if ($result->failed() || ($result->toArray()['success'] ?? false) !== true) {
+            throw new \RuntimeException('Withdrawal email delivery was not confirmed.');
+        }
+    }
+
     public function sendRegistrationVerificationMail(string $email, string $token): void
     {
         $url = rtrim((string) env('APP_URL'), '/') . '/register#token=' . rawurlencode($token);
@@ -172,7 +201,7 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                         'to_email' => $email,
                         'template' => TemplateMail::ABBANDONED_CART->value,
                         'template_vars' => [
-                            'products_list' => $this->recoveryCartHtml($products),
+                            'products_list' => $this->recoveryCartHtml($products, $cartTotal),
                             'cart_total' => $cartTotal,
                             'recovery_url' => $paymentUrl,
                             'firstname' => $firstname,
@@ -234,6 +263,30 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                 ));
         } catch (\Throwable $e) {
             throw new PrestashopConnectorException($this->httpService, $e);
+        }
+    }
+
+    public function sendOrderDelayMail(string $email, string $firstname, string $orderReference, array $products): void
+    {
+        $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $this->httpService->setUrl('/mailer?debug=true');
+        $result = $this->httpService->invoke('POST', new PayloadServiceData([
+            'subject' => 'Un aggiornamento sui tempi del tuo ordine Dolce & Zampa',
+            'to_email' => $email,
+            'to_name' => $firstname,
+            'template' => TemplateMail::ORDER_DELAY->value,
+            'template_vars' => [
+                'firstname' => $firstname,
+                'firstname_html' => $escape($firstname),
+                'order_reference' => $orderReference,
+                'order_reference_html' => $escape($orderReference),
+                'delayed_products_html' => '<ul><li>' . implode('</li><li>', array_map($escape, $products)) . '</li></ul>',
+                'delayed_products_text' => implode("\n", array_map(static fn (string $name): string => '- ' . $name, $products)),
+            ],
+        ]));
+
+        if ($result->failed() || ($result->toArray()['success'] ?? false) !== true) {
+            throw new \RuntimeException('Unable to send order delay notice.');
         }
     }
 
@@ -401,9 +454,10 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
             . '</span>';
     }
 
-    private function recoveryCartHtml(array $products): string
+    private function recoveryCartHtml(array $products, string $cartTotal): string
     {
         $productsHtml = '';
+        $subtotalCents = 0;
 
         foreach ($products as $product) {
             $priceData = $product['price_data'] ?? [];
@@ -411,11 +465,9 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
             $image = $productData['images'][0] ?? '';
             $name = $productData['name'] ?? '';
 
-            if (str_starts_with($name, 'Corriere')) {
-                continue;
-            }
-
-            $price = ((int) ($priceData['unit_amount'] ?? 0)) / 100;
+            $quantity = max(1, (int) ($product['quantity'] ?? 1));
+            $lineCents = (int) ($priceData['unit_amount'] ?? 0) * $quantity;
+            $subtotalCents += $lineCents;
             $safeName = htmlspecialchars($name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $safeImage = htmlspecialchars($image, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $thumbnail = $safeImage === ''
@@ -438,7 +490,7 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                             style="padding:16px 12px;font-family:Arial,Helvetica,sans-serif;">
 
                             <div style="font-size:14px;line-height:20px;font-weight:600;color:#252525;">
-                                ' . $safeName . '
+                                ' . $safeName . ($quantity > 1 ? ' × ' . $quantity : '') . '
                             </div>
 
                         </td>
@@ -448,12 +500,22 @@ class Mailer extends PrestashopService implements PrestashopServiceInterface, Ma
                             align="right"
                             style="padding:16px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;color:#252525;white-space:nowrap;">
 
-                            €' . number_format((float)$price, 2, ',', '.') . '
+                            €' . number_format($lineCents / 100, 2, ',', '.') . '
 
                         </td>
 
                     </tr>
                 </table>';
+        }
+
+        if (is_numeric($cartTotal)) {
+            $discountCents = $subtotalCents - (int) round((float) $cartTotal * 100);
+            if ($discountCents > 0) {
+                $productsHtml .= '<table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation">'
+                    . '<tr><td style="padding:16px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#252525">Sconto applicato</td>'
+                    . '<td align="right" style="padding:16px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#252525">-€'
+                    . number_format($discountCents / 100, 2, ',', '.') . '</td></tr></table>';
+            }
         }
 
         return $productsHtml;

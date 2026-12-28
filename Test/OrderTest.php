@@ -14,12 +14,26 @@ use PS\Webservice\Service\PS\Product;
 
 final class OrderTest extends TestCase
 {
+    private mixed $previousDatabase;
+    private mixed $previousResolver;
     private $cache;
     private $taggedCache;
     private ?string $previousStripeShippingRates = null;
     protected function setUp(): void
     {
         parent::setUp();
+        $this->previousDatabase = (new ReflectionProperty(\Illuminate\Database\Capsule\Manager::class, 'instance'))->getValue();
+        $this->previousResolver = \Illuminate\Database\Eloquent\Model::getConnectionResolver();
+        $db = new \Illuminate\Database\Capsule\Manager();
+        $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $db->setAsGlobal();
+        $db->bootEloquent();
+        $db->schema()->create('country', function ($t) { $t->integer('id_country'); $t->string('iso_code'); });
+        $db->schema()->create('state', function ($t) {
+            $t->integer('id_state'); $t->integer('id_country'); $t->string('iso_code'); $t->string('name');
+        });
+        $db->table('country')->insert(['id_country' => 42, 'iso_code' => 'IT']);
+        $db->table('state')->insert(['id_state' => 88, 'id_country' => 42, 'iso_code' => 'VA', 'name' => 'Varese']);
 
         $this->cache = $this->createMock(\Illuminate\Cache\Repository::class);
         $this->taggedCache = $this->createMock(\Illuminate\Cache\TaggedCache::class);
@@ -63,6 +77,12 @@ final class OrderTest extends TestCase
             unset($_ENV['STRIPE_SHIPPING_RATE_IDS']);
         } else {
             $_ENV['STRIPE_SHIPPING_RATE_IDS'] = $this->previousStripeShippingRates;
+        }
+        (new ReflectionProperty(\Illuminate\Database\Capsule\Manager::class, 'instance'))->setValue(null, $this->previousDatabase);
+        if ($this->previousResolver !== null) {
+            \Illuminate\Database\Eloquent\Model::setConnectionResolver($this->previousResolver);
+        } else {
+            \Illuminate\Database\Eloquent\Model::unsetConnectionResolver();
         }
         parent::tearDown();
     }
@@ -152,7 +172,8 @@ final class OrderTest extends TestCase
                 $this->assertSame(11, $guestId);
                 $this->assertSame(15, $carrierId);
                 $this->assertSame([], $codes);
-                $this->assertSame(10, $checkout['delivery_address']['id_country']);
+                $this->assertSame(42, $checkout['delivery_address']['id_country']);
+                $this->assertSame(88, $checkout['delivery_address']['id_state']);
                 $this->assertSame('IT', $checkout['delivery_address']['country']);
                 $this->assertSame('Marco', $checkout['delivery_address']['firstname']);
                 $this->assertSame('De Felice', $checkout['delivery_address']['lastname']);

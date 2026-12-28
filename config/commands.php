@@ -6,12 +6,14 @@
  */
 
 return [
+    \PS\Webservice\Commands\RetryWithdrawalMailCommand::class,
     \PS\Webservice\Commands\SyncInpostPointsCommand::class,
     \PS\Webservice\Commands\AddProductBundleCommand::class,
     \PS\Webservice\Commands\ClearProductCacheCommand::class,
     \PS\Webservice\Commands\WarmProductCacheCommand::class,
     \PS\Webservice\Commands\GenerateSitemap::class,
     \PS\Webservice\Commands\SendReviewRequestMailCommand::class,
+    \PS\Webservice\Commands\SendOrderDelayMailCommand::class,
     \PS\Webservice\Commands\GiftCardMaintenanceCommand::class,
     \PS\Webservice\Commands\ResetCustomerPasswordCommand::class,
     \PS\Webservice\Commands\SendWeeklySellerFinancialSummaryCommand::class,

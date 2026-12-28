@@ -1,5 +1,9 @@
 <?php
 
+$container->set(\PS\Webservice\Repositories\OrderDelayNotificationRepository::class, function ($c) use ($capsule) {
+    return new \PS\Webservice\Repositories\OrderDelayNotificationRepository($capsule);
+});
+
 
 $container->set(\PS\Webservice\Repositories\PrestashopRepository::class, function($c) use($capsule) {
     return new \PS\Webservice\Repositories\PrestashopRepository($capsule);

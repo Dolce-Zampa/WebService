@@ -30,6 +30,7 @@ use Symfony\Component\Scheduler\Messenger\SchedulerTransport;
 
 /** @var \DI\Container $container */
 $handler                = $container->get(SendReviewRequestMailMessageHandler::class);
+$orderDelayHandler      = $container->get(\PS\Webservice\Commands\Scheduler\SendOrderDelayMailMessageHandler::class);
 $generateSitemapHandler = $container->get(GenerateSitemapHandler::class);
 
 $warmProductCacheHandler = $container->get(\PS\Webservice\Commands\Scheduler\WarmProductCacheMessageHandler::class);
@@ -40,13 +41,16 @@ $scheduledPromotionCacheHandler = $container->get(\PS\Webservice\Commands\Schedu
 $reconcileProductIndexHandler = $container->get(\PS\Webservice\Commands\Scheduler\ReconcileProductIndexMessageHandler::class);
 $giftCardMaintenanceHandler = $container->get(\PS\Webservice\Commands\Scheduler\GiftCardMaintenanceMessageHandler::class);
 $giftCardRecoveryHandler = $container->get(\PS\Webservice\Commands\Scheduler\RecoverGiftCardCheckoutsMessageHandler::class);
+$withdrawalMailHandler = $container->get(\PS\Webservice\Commands\Scheduler\RetryWithdrawalMailMessageHandler::class);
 $inpostHandler = $container->get(\PS\Webservice\Commands\Scheduler\SyncInpostPointsMessageHandler::class);
 
 $bus = new MessageBus([
     new HandleMessageMiddleware(new HandlersLocator([
+        \PS\Webservice\Commands\Scheduler\RetryWithdrawalMailMessage::class => [$withdrawalMailHandler],
         \PS\Webservice\Commands\Scheduler\SyncInpostPointsMessage::class => [$inpostHandler],
         \PS\Webservice\Commands\Scheduler\WarmProductCacheMessage::class => [$warmProductCacheHandler],
         \PS\Webservice\Commands\Scheduler\SendReviewRequestMailMessage::class => [$handler],
+        \PS\Webservice\Commands\Scheduler\SendOrderDelayMailMessage::class => [$orderDelayHandler],
         \PS\Webservice\Commands\Scheduler\GenerateSitemap::class => [$generateSitemapHandler],
         \PS\Webservice\Commands\Scheduler\SendWeeklySellerFinancialSummaryMessage::class => [$weeklySellerSummaryHandler],
         \PS\Webservice\Commands\Scheduler\RetryPendingStripeConnectTransfersMessage::class => [$retryPendingStripeConnectTransfersHandler],

@@ -158,3 +158,7 @@ $container->set(\PS\Webservice\Http\Controller\PrestashopProductWebhookControlle
 $container->set(\PS\Webservice\Http\Controller\PetProfessionalServiceController::class, function ($c) {
     return new \PS\Webservice\Http\Controller\PetProfessionalServiceController();
 });
+
+$container->set(\PS\Webservice\Http\Controller\WithdrawalController::class, function ($c) {
+    return new \PS\Webservice\Http\Controller\WithdrawalController($c->get(\PS\Webservice\Service\Withdrawal\WithdrawalService::class));
+});

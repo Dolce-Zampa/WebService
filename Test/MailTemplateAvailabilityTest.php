@@ -12,7 +12,7 @@ final class MailTemplateAvailabilityTest extends TestCase
         $mailDirectory = dirname(__DIR__) . '/resources/mails/it';
 
         foreach (TemplateMail::cases() as $template) {
-            $directory = $template === TemplateMail::STRIPE_BANK_TRANSFER
+            $directory = in_array($template, [TemplateMail::STRIPE_BANK_TRANSFER, TemplateMail::ORDER_DELAY], true)
                 ? dirname(__DIR__) . '/resources/prestashop-modules/webserviceapi/mails/it'
                 : $mailDirectory;
             $htmlTemplate = $directory . '/' . $template->value . '.html';
