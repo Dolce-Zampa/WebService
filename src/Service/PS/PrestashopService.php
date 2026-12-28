@@ -17,6 +17,7 @@ use PS\Webservice\Domain\Enums\ImageTail;
 use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\AdminApi\AdminApiOperation;
 use PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter;
+use PS\Webservice\Service\AdminApi\ProductImageAdminApiAdapter;
 use PS\Webservice\Service\AdminApi\TransportSelector;
 use PS\Webservice\Service\HttpServiceInterface;
 use PS\Webservice\Service\PS\PrestashopServiceInterface;
@@ -30,6 +31,7 @@ class PrestashopService implements PrestashopServiceInterface {
         HttpServiceInterface $httpService,
         protected ?TransportSelector $transportSelector = null,
         protected ?CategoryAdminApiAdapter $categoryAdminApiAdapter = null,
+        protected ?ProductImageAdminApiAdapter $productImageAdminApiAdapter = null,
     ) {
         $this->httpService = $httpService;
     }
@@ -69,6 +71,14 @@ class PrestashopService implements PrestashopServiceInterface {
      */
     public function getSpecificationsImage(int $productId, int $imageId, ImageTail $type): ?ImageEntity 
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::ProductImagesList)
+            && $this->productImageAdminApiAdapter !== null
+        ) {
+            $data = $this->productImageAdminApiAdapter->getImage($productId, $imageId, $type);
+            return $data === null ? null : ImageEntity::create($data, $this);
+        }
+
         $this->httpService->setUrl("/images/products/{$productId}/{$imageId}/{$type->value}");
 
         try {
