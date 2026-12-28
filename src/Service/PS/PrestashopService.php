@@ -15,6 +15,9 @@ use PS\Webservice\Domain\Entities\ReviewEntity;
 use PS\Webservice\Domain\Entities\StockAvailableEntity;
 use PS\Webservice\Domain\Enums\ImageTail;
 use PS\Webservice\Repositories\PrestashopRepository;
+use PS\Webservice\Service\AdminApi\AdminApiOperation;
+use PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter;
+use PS\Webservice\Service\AdminApi\TransportSelector;
 use PS\Webservice\Service\HttpServiceInterface;
 use PS\Webservice\Service\PS\PrestashopServiceInterface;
 
@@ -22,8 +25,12 @@ class PrestashopService implements PrestashopServiceInterface {
 
     protected HttpServiceInterface $httpService;
     protected PrestashopRepository $productRepository;
-    
-    public function __construct(HttpServiceInterface $httpService) {
+
+    public function __construct(
+        HttpServiceInterface $httpService,
+        protected ?TransportSelector $transportSelector = null,
+        protected ?CategoryAdminApiAdapter $categoryAdminApiAdapter = null,
+    ) {
         $this->httpService = $httpService;
     }
 
@@ -175,6 +182,13 @@ class PrestashopService implements PrestashopServiceInterface {
      */
     public function getSpecificationsCategory(int $id): CategoryEntity 
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::CategoriesGet)
+            && $this->categoryAdminApiAdapter !== null
+        ) {
+            return CategoryEntity::create($this->categoryAdminApiAdapter->getCategory($id), $this);
+        }
+
         $this->httpService->setUrl("/categories/{$id}?display=full");
         $response = $this->httpService->invoke('GET');
 
