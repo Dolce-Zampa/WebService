@@ -79,4 +79,28 @@ final class WebserviceConfig {
     {
         return $this->header;
     }
+
+    /**
+     * Stable cache context: excludes authentication material (Authorization, X-WS-Key
+     * and any header whose name contains token/authorization/secret/api-key), so
+     * credential rotation does not invalidate cached data.
+     */
+    public function cacheContext(): string
+    {
+        $headers = [];
+        foreach ($this->header as $name => $value) {
+            $key = strtolower((string) $name);
+            if ($key === 'x-ws-key'
+                || str_contains($key, 'token')
+                || str_contains($key, 'authorization')
+                || str_contains($key, 'secret')
+                || str_contains($key, 'api-key')
+            ) {
+                continue;
+            }
+            $headers[(string) $name] = $value;
+        }
+        ksort($headers);
+        return hash('sha256', $this->base_uri . '|' . json_encode($headers));
+    }
 }
