@@ -11,6 +11,8 @@ use PS\Webservice\Domain\Entities\EntityExceptions;
 use PS\Webservice\Domain\Entities\FilterEntity;
 use PS\Webservice\Domain\Entities\ProductEntity;
 use PS\Webservice\Domain\Object\Filter;
+use PS\Webservice\Service\AdminApi\AdminApiException;
+use PS\Webservice\Service\AdminApi\AdminApiOperation;
 use PS\Webservice\Service\PS\ProductPromotionDates;
 
 class Product extends PrestashopService implements PrestashopServiceInterface
@@ -520,6 +522,13 @@ class Product extends PrestashopService implements PrestashopServiceInterface
      */
     public function uploadProductImage(int $productId, string $imageUrl): bool
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::ProductImagesUpload)
+            && $this->productImageUploadAdminApiAdapter !== null
+        ) {
+            return $this->uploadProductImageViaAdminApi($productId, $imageUrl);
+        }
+
         $client = new \GuzzleHttp\Client(['verify' => true, 'timeout' => 60]);
 
         $tmpFile = null;
@@ -559,6 +568,82 @@ class Product extends PrestashopService implements PrestashopServiceInterface
                 @unlink($namedTmp);
             }
             Log::error("uploadProductImage: HTTP error for product #{$productId}: " . $e->getMessage());
+            throw new PrestashopConnectorException($this->httpService);
+        }
+    }
+
+    private function uploadProductImageViaAdminApi(int $productId, string $imageUrl): bool
+    {
+        $download = $this->downloadProductImage($imageUrl);
+        $path = $download['path'];
+        try {
+            $response = $this->productImageUploadAdminApiAdapter->upload(
+                $productId,
+                $path,
+                "product_{$productId}.{$download['extension']}",
+                $download['mimeType'],
+            );
+            if (!$response->isSuccessful()) {
+                Log::error("uploadProductImage: Admin API error for product #{$productId}", ['status' => $response->statusCode()]);
+                throw new PrestashopConnectorException($this->httpService);
+            }
+
+            self::invalidateCacheTags(['product:' . $productId, 'product-catalog']);
+            try {
+                Cache::tags(['product:' . $productId])->flush();
+            } catch (\Throwable $e) {
+                Log::warning("uploadProductImage: unable to flush product cache tags for product #{$productId}", ['exception_type' => $e::class]);
+            }
+
+            Log::info("uploadProductImage: image uploaded for product #{$productId}");
+            return true;
+        } catch (AdminApiException $e) {
+            Log::error("uploadProductImage: Admin API error for product #{$productId}", ['exception_type' => $e::class]);
+            throw new PrestashopConnectorException($this->httpService);
+        } finally {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+    }
+
+    /**
+     * Downloads a remote image into a validated temporary file (JPEG/PNG only).
+     * Protected so transport tests can stub the download without network access.
+     *
+     * @return array{path: string, extension: string, mimeType: string}
+     */
+    protected function downloadProductImage(string $imageUrl): array
+    {
+        $client = new \GuzzleHttp\Client(['verify' => true, 'timeout' => 60]);
+        $tmpFile = tempnam(sys_get_temp_dir(), 'ps_img_');
+        if ($tmpFile === false) {
+            throw new PrestashopConnectorException($this->httpService);
+        }
+        try {
+            $imageResponse = $client->get($imageUrl, ['sink' => $tmpFile]);
+            $contentType = strtolower(trim(explode(';', $imageResponse->getHeaderLine('Content-Type') ?: 'image/jpeg')[0]));
+            if ($contentType === 'image/jpg') {
+                $contentType = 'image/jpeg';
+            }
+            $extension = match ($contentType) {
+                'image/png' => 'png',
+                'image/jpeg' => 'jpg',
+                default => null,
+            };
+            if ($extension === null) {
+                @unlink($tmpFile);
+                throw new PrestashopConnectorException($this->httpService);
+            }
+            $namedTmp = $tmpFile . '.' . $extension;
+            if (!rename($tmpFile, $namedTmp)) {
+                @unlink($tmpFile);
+                throw new PrestashopConnectorException($this->httpService);
+            }
+            return ['path' => $namedTmp, 'extension' => $extension, 'mimeType' => $contentType];
+        } catch (\GuzzleHttp\Exception\TransferException $e) {
+            @unlink($tmpFile);
+            Log::error('uploadProductImage: image download failed', ['exception_type' => $e::class]);
             throw new PrestashopConnectorException($this->httpService);
         }
     }
