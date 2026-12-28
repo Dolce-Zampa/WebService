@@ -66,7 +66,8 @@ class ProductController extends Controller
                 ->withHeader('Cache-Control', 'no-store');
         }
         try {
-            $this->productService->quoteHarness($productId, $selection);
+            return response(['quote' => $this->productService->quoteHarness($productId, $selection)])
+                ->withHeader('Cache-Control', 'no-store');
         } catch (\PS\Webservice\Service\PS\HarnessQuoteException $error) {
             return response($error->payload(), $error->getCode())->withHeader('Cache-Control', 'no-store');
         }

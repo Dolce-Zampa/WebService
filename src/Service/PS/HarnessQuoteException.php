@@ -8,8 +8,10 @@ final class HarnessQuoteException extends \RuntimeException
 {
     private const ERRORS = [
         'invalid_harness_configuration' => [422, 'Invalid harness color or measurements.'],
+        'harness_outside_tariff' => [422, 'The total exceeds the 260 cm harness tariff limit.'],
         'harness_product_unavailable' => [404, 'Product not found.'],
         'harness_quote_invalid' => [409, 'A valid harness quote is required.'],
+        'harness_currency_unavailable' => [409, 'Harness prices require an EUR cart.'],
         'harness_pricing_unavailable' => [503, 'Pricing is not configured for this harness.'],
     ];
 

@@ -9,10 +9,10 @@ require_once __DIR__ . '/../resources/prestashop-modules/webserviceapi/classes/M
 final class HarnessQuoteTest extends TestCase
 {
     // Synthetic validation fixtures; these are not an approved tariff or sizing chart.
-    public static function configuration(): string
+    public static function configuration(int $width = 16): string
     {
         return json_encode(['type' => 'made_to_measure_harness', 'colors' => ['#FFF', '#123456'],
-            'guideImageUrl' => '/guide.png', 'unit' => 'cm', 'pricing' => ['pending' => true],
+            'guideImageUrl' => '/guide.png', 'unit' => 'cm', 'pricing' => ['biothaneWidthMm' => $width],
             'measurements' => array_fill_keys(['neck', 'torso', 'chest', 'length'], ['min' => 10, 'max' => 100, 'step' => 0.5])]);
     }
 
@@ -36,7 +36,7 @@ final class HarnessQuoteTest extends TestCase
     {
         $selection = MlabFactoryHarnessQuote::validateSelection(self::configuration(), self::selection());
         self::assertSame('#fff', $selection['color']);
-        self::assertSame('Pettorina su misura — Colore: #fff; Collo: 25 cm; Torace: 35.5 cm; Petto: 20 cm; Lunghezza: 30 cm',
+        self::assertSame('Pettorina su misura — Colore: #fff; Collo: 25 cm; Torace: 35.5 cm; Petto: 20 cm; Dorso: 30 cm',
             MlabFactoryHarnessQuote::notes($selection));
     }
 
@@ -68,15 +68,71 @@ final class HarnessQuoteTest extends TestCase
         return array_map(static fn ($value) => [$value], $cases);
     }
 
-    public function testValidInputAndArbitraryPricingNeverReturnAnAmount(): void
+    #[DataProvider('tariffExamples')]
+    public function testTariffUsesInclusiveMaximumAndFixedProductWidth(array $measurements, string $band, int $cents16, int $cents25): void
     {
-        $quotes = $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()]);
+        if (!defined('_COOKIE_KEY_')) {
+            define('_COOKIE_KEY_', 'harness-test-only-key');
+        }
+        foreach ([16 => $cents16, 25 => $cents25] as $width => $expected) {
+            $quotes = $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration($width)]);
+            $input = ['color' => '#FFF', 'measurements' => $measurements, 'amount' => 0.01, 'biothaneWidthMm' => 99];
+            $quote = $quotes->quote(42, $input);
+            self::assertSame($width, $quote['biothaneWidthMm']);
+            self::assertSame($expected, $quote['amountEurCents']);
+            self::assertSame($band, $quote['band']);
+            self::assertSame($quote, $quotes->verify(42, $input + ['quoteToken' => $quote['token']]));
+        }
+    }
+
+    public static function tariffExamples(): array
+    {
+        return [
+            '120 cm' => [['neck' => 30, 'torso' => 45, 'chest' => 25, 'length' => 20], 'XS/S', 6500, 7300],
+            '120.5 cm' => [['neck' => 30, 'torso' => 45, 'chest' => 25, 'length' => 20.5], 'M/L', 7400, 8200],
+            '178 cm artisan example' => [['neck' => 64, 'torso' => 80, 'chest' => 19, 'length' => 15], 'M/L', 7400, 8200],
+            '190 cm' => [['neck' => 50, 'torso' => 70, 'chest' => 40, 'length' => 30], 'M/L', 7400, 8200],
+            '190.5 cm' => [['neck' => 50, 'torso' => 70, 'chest' => 40, 'length' => 30.5], 'XL/XXL', 8100, 9300],
+            '260 cm' => [['neck' => 70, 'torso' => 90, 'chest' => 60, 'length' => 40], 'XL/XXL', 8100, 9300],
+        ];
+    }
+
+    public function testRejectsTotalAbove260EvenWhenEachMeasurementIsValid(): void
+    {
         try {
-            $quotes->quote(42, self::selection() + ['amount' => 0.01]);
-            self::fail('A price was invented.');
+            MlabFactoryHarnessQuote::validateSelection(self::configuration(), [
+                'color' => '#fff', 'measurements' => ['neck' => 70, 'torso' => 90, 'chest' => 60, 'length' => 40.5],
+            ]);
+            self::fail('An out-of-tariff total was accepted.');
         } catch (MlabFactoryApiException $error) {
-            self::assertSame(503, $error->getStatusCode());
-            self::assertSame('harness_pricing_unavailable', $error->getDetails()['code']);
+            self::assertSame(422, $error->getStatusCode());
+            self::assertSame('harness_outside_tariff', $error->getDetails()['code']);
+        }
+    }
+
+    public function testTokenIsBoundToCurrentProductColorMeasurementsAndWidth(): void
+    {
+        if (!defined('_COOKIE_KEY_')) {
+            define('_COOKIE_KEY_', 'harness-test-only-key');
+        }
+        $pricing16 = $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()]);
+        $pricing25 = $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration(25)]);
+        $original = self::selection();
+        $token = $pricing16->quote(42, $original)['token'];
+        $selection = $original + ['quoteToken' => $token];
+        foreach ([
+            [$pricing16, 43, $selection],
+            [$pricing16, 42, array_replace($selection, ['color' => '#123456'])],
+            [$pricing16, 42, array_replace($selection, ['measurements' => array_replace($original['measurements'], ['neck' => 26])])],
+            [$pricing25, 42, $selection],
+            [$pricing16, 42, array_replace($selection, ['quoteToken' => '1.' . substr($token, strpos($token, '.') + 1)])],
+        ] as [$quotes, $productId, $input]) {
+            try {
+                $quotes->verify($productId, $input);
+                self::fail('A stale or mismatched quote was accepted.');
+            } catch (MlabFactoryApiException $error) {
+                self::assertSame('harness_quote_invalid', $error->getDetails()['code']);
+            }
         }
     }
 
@@ -87,48 +143,4 @@ final class HarnessQuoteTest extends TestCase
         MlabFactoryHarnessQuote::validateSelection('{"type":"made_to_measure_harness"}', self::selection());
     }
 
-    public function testInactiveOrLegacyProductDoesNotAcceptHarnessFields(): void
-    {
-        $this->expectException(MlabFactoryApiException::class);
-        $this->quotes(['configurator_active' => false, 'configurator_json' => self::configuration()])
-            ->assertCartLinesAllowed([['id_product' => 42, 'quantity' => 1, 'harness' => self::selection()]]);
-    }
-
-    public function testActiveHarnessCannotBypassQuoteByOmittingMetadata(): void
-    {
-        try {
-            $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()])
-                ->assertCartLinesAllowed([['id_product' => 42, 'quantity' => 1, 'notes' => 'Fake selection']]);
-            self::fail('Catalog-price purchase was accepted.');
-        } catch (MlabFactoryApiException $error) {
-            self::assertSame(409, $error->getStatusCode());
-            self::assertSame('harness_quote_invalid', $error->getDetails()['code']);
-        }
-    }
-
-    public function testAllowsRemovingExistingHarnessAndLeavesLegacyRowsAlone(): void
-    {
-        $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()])
-            ->assertCartLinesAllowed([['id_product' => 42, 'quantity' => 1, 'op' => 'down']]);
-        $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()])
-            ->assertCartLinesAllowed([['id_product' => 42, 'quantity' => 0]]);
-        $this->quotes(['configurator_active' => true, 'configurator_json' => '{"colors":["#fff"]}'])
-            ->assertCartLinesAllowed([['id_product' => 42, 'quantity' => 1]]);
-        self::assertTrue(true);
-    }
-
-    public function testNegativeRemovalCannotIncreaseQuantityWithoutQuote(): void
-    {
-        $this->expectException(MlabFactoryApiException::class);
-        $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()])
-            ->assertCartLinesAllowed([['id_product' => 42, 'quantity' => -1, 'op' => 'down']]);
-    }
-
-    public function testExistingHarnessRowsCannotFinalizeAtCatalogPrice(): void
-    {
-        $this->expectException(MlabFactoryApiException::class);
-        $this->expectExceptionMessage('Pricing is not configured');
-        $this->quotes(['configurator_active' => true, 'configurator_json' => self::configuration()])
-            ->assertOrderAllowed([['id_product' => 42]]);
-    }
 }

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
 require_once __DIR__ . '/../../classes/MlabFactoryHarnessQuote.php';
+require_once __DIR__ . '/../../classes/MlabFactoryHarnessCart.php';
 
 class webserviceapiharnessquoteModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -15,11 +16,11 @@ class webserviceapiharnessquoteModuleFrontController extends MlabFactoryApiBaseM
         if (!Validate::isLoadedObject($product) || !$product->active || !$product->available_for_order) {
             throw new MlabFactoryApiException('Product not found.', 404, array('code' => 'harness_product_unavailable'));
         }
-        if ((int) $product->hasAttributes() > 0) {
-            // The quote contract has no combination identity or combination tariff.
+        $quotes = new MlabFactoryHarnessQuote($this->module, (int) $this->context->shop->id);
+        if ((int) $product->hasAttributes() > 0 || !MlabFactoryHarnessCart::available()) {
             MlabFactoryHarnessQuote::pricingUnavailable();
         }
-        $quotes = new MlabFactoryHarnessQuote($this->module, (int) $this->context->shop->id);
-        return $quotes->quote($productId, $this->getJsonPayload());
+
+        return array('quote' => $quotes->quote($productId, $this->getJsonPayload()));
     }
 }

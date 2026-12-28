@@ -57,6 +57,19 @@ final class HarnessQuoteApiTest extends TestCase
         (new Product($http))->quoteHarness(42, []);
     }
 
+    public function testQuotePassesThroughTheAuthenticatedModuleEnvelope(): void
+    {
+        $quote = [
+            'productId' => 42, 'biothaneWidthMm' => 25, 'band' => 'M/L',
+            'amount' => 82, 'currency' => 'EUR', 'token' => '1798452000.' . str_repeat('a', 64),
+        ];
+        $http = $this->createMock(HttpServiceInterface::class);
+        $http->method('invoke')->willReturnSelf();
+        $http->method('getHttpCode')->willReturn(200);
+        $http->method('toArray')->willReturn(['success' => true, 'data' => ['quote' => $quote]]);
+        self::assertSame($quote, (new Product($http))->quoteHarness(42, []));
+    }
+
     public function testCartForwardsSelectionAndTokenButNotBrowserPrice(): void
     {
         $harness = ['color' => '#fff', 'measurements' => ['neck' => 25, 'torso' => 35, 'chest' => 20, 'length' => 30], 'quoteToken' => 'untrusted'];
@@ -80,5 +93,26 @@ final class HarnessQuoteApiTest extends TestCase
         $session = OrderSession::create(['cart_id' => 42, 'id_carrier' => 1, 'customer' => $customer], $order);
         $this->expectException(HarnessQuoteException::class);
         $session->addCartLineItem(['id_product' => 42, 'price_wt' => 1, 'quantity' => 1, 'requires_harness_quote' => true]);
+    }
+
+    public function testVerifiedCartLinesUseNativeGrossTotalAndBindTheirCustomization(): void
+    {
+        $order = $this->createMock(Order::class);
+        $customer = CustomerEntity::create(['email' => 'test@example.com', 'firstname' => 'Test', 'lastname' => 'Customer'], $order);
+        $session = OrderSession::create(['cart_id' => 42, 'id_carrier' => 1, 'customer' => $customer], $order);
+        $harness = [
+            'productId' => 42, 'currency' => 'EUR', 'amountEurCents' => 7400,
+            'configurationHash' => str_repeat('a', 64),
+        ];
+        $session->addCartLineItem([
+            'id_product' => 42, 'id_customization' => 19, 'name' => 'Pettorina',
+            'price_tax_excl' => 74, 'price_wt' => 81.7701, 'total_wt' => 245.32, 'quantity' => 3,
+            'requires_harness_quote' => true, 'harness' => $harness,
+        ]);
+        $lines = $session->getLineItems();
+        self::assertCount(2, $lines);
+        self::assertEqualsWithDelta(245.32, $session->total(), 0.00001);
+        self::assertSame('19', $lines[0]['price_data']['product_data']['metadata']['id_customization']);
+        self::assertSame($harness['configurationHash'], $lines[0]['price_data']['product_data']['metadata']['harness_configuration_hash']);
     }
 }

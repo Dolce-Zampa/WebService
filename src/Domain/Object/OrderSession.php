@@ -131,9 +131,7 @@ class OrderSession implements ObjectInterface
     /** Creates a payment line from an ownership-checked, server-fetched PrestaShop cart. */
     public function addCartLineItem(array $product): void
     {
-        if (!empty($product['requires_harness_quote'])) {
-            throw new \PS\Webservice\Service\PS\HarnessQuoteException('harness_pricing_unavailable');
-        }
+        $harness = HarnessCartLine::applies($product) ? HarnessCartLine::checkoutData($product) : null;
         if (!isset($product['price_wt']) || !is_numeric($product['price_wt']) ||
             !is_finite((float) $product['price_wt']) || (float) $product['price_wt'] < 0 ||
             (int) ($product['quantity'] ?? 0) <= 0) {
@@ -160,6 +158,25 @@ class OrderSession implements ObjectInterface
         $imageId = (int) end($imageParts);
         if ($imageId > 0) {
             $productData['images'] = [build_product_image_url($imageId, $name, 'small_default')];
+        }
+
+        if ($harness !== null) {
+            $productData['metadata']['id_customization'] = (string) $product['id_customization'];
+            $productData['metadata']['harness_configuration_hash'] = $harness['configuration']['configurationHash'];
+            $quantity = (int) $product['quantity'];
+            $unitCents = intdiv($harness['totalCents'], $quantity);
+            $extraCents = $harness['totalCents'] % $quantity;
+
+            // Stripe accepts integer unit cents. Split at most once to preserve the native line total.
+            foreach ([[$unitCents, $quantity - $extraCents], [$unitCents + 1, $extraCents]] as [$cents, $count]) {
+                if ($count > 0) {
+                    $this->data['line_items'][] = [
+                        'price_data' => ['currency' => 'eur', 'product_data' => $productData, 'unit_amount' => $cents],
+                        'quantity' => $count,
+                    ];
+                }
+            }
+            return;
         }
 
         $this->data['line_items'][] = [

@@ -23,17 +23,24 @@ class Product extends PrestashopService implements PrestashopServiceInterface
     public const CACHE_REVISION = 'product-cache:revision';
 
     /** Quote against the current per-shop module data, without product cache. */
-    public function quoteHarness(int $productId, array $selection): never
+    public function quoteHarness(int $productId, array $selection): array
     {
         $this->httpService->setModuleController('harnessquote', ['id_product' => $productId]);
         $result = $this->httpService->invoke('POST', $selection, [404, 409, 422, 503]);
-        $error = HarnessQuoteException::fromModule($result->toArray(), $result->getHttpCode());
+        $body = $result->toArray();
+        $error = HarnessQuoteException::fromModule($body, $result->getHttpCode());
         if ($error !== null) {
             throw $error;
         }
-        // No success tariff exists until DZ-243 supplies approved calculations.
-        // Do not accept an unrecognized or older upstream success payload.
-        throw new HarnessQuoteException('harness_pricing_unavailable');
+        $quote = $body['data']['quote'] ?? null;
+        if ($result->getHttpCode() !== 200 || ($body['success'] ?? false) !== true || !is_array($quote)
+            || ($quote['productId'] ?? null) !== $productId
+            || !is_string($quote['token'] ?? null) || !preg_match('/\A[0-9]{1,12}\.[a-f0-9]{64}\z/', $quote['token'])
+            || !in_array($quote['biothaneWidthMm'] ?? null, [16, 25], true)) {
+            throw new HarnessQuoteException('harness_pricing_unavailable');
+        }
+
+        return $quote;
     }
 
     /** The global revision is changed only by a full clear; each tag has its own revision. */

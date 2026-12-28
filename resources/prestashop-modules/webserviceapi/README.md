@@ -1,16 +1,14 @@
 # MlabFactory API module
 
-## Pettorina su misura: API preparatoria (1.1.5)
+## Pettorina ad H su misura (1.1.9)
 
-Il controller autenticato `harnessquote` valida colore e quattro misure contro
-la configurazione corrente per prodotto/shop. La tariffa DZ-239/DZ-243 non è
-ancora approvata: una richiesta valida risponde `503 harness_pricing_unavailable`
-e non rilascia un prezzo o token acquistabile. Il carrello, il pagamento API e
-la creazione ordine bloccano le pettorine attive senza tariffa verificata;
-la rimozione delle righe esistenti resta consentita.
+Il controller autenticato `harnessquote` valida colore, quattro misure in cm
+e tariffa per il prodotto e il negozio. Impostare `pricing.biothaneWidthMm` a
+16 o 25 sul prodotto. Il carrello verifica il preventivo prima di salvare il
+prezzo e le note sulla singola personalizzazione.
 
-Distribuire modulo 1.1.5 e API insieme. I dettagli del contratto e il lavoro
-ancora aperto sono in `docs/harness-quotes.md` nel repository WebService.
+Per la vendita servono PrestaShop 9 e il modulo 1.1.9 aggiornato insieme
+all’API. Il contratto e il collaudo atteso sono in `docs/harness-quotes.md`.
 
 Modulo PrestaShop realizzato da **MlabFactory / Marco De Felice** per esporre API JSON dedicate a:
 
@@ -467,9 +465,9 @@ configurazioni.
 Per la pettorina, `colors` usa lo stesso array di colori esadecimali del
 configuratore attuale. Il JSON include inoltre `guideImageUrl`, `unit`, i limiti
 `min`, `max` e `step` per ciascuna misura `neck`, `torso`, `chest` e `length`,
-e un oggetto `pricing` definito secondo la specifica commerciale e il contratto
-API. Questi sono campi da configurare per prodotto, non valori predefiniti del
-modulo. Un configuratore pettorina attivo viene rifiutato se mancano colori,
+e un oggetto `pricing` con `biothaneWidthMm` uguale a 16 o 25. `length`
+rappresenta la misura del dorso. Questi campi si configurano per prodotto.
+Un configuratore pettorina attivo viene rifiutato se mancano colori,
 immagine, unità, limiti validi o impostazioni tariffarie; una configurazione
 disattivata può essere salvata come bozza incompleta.
 

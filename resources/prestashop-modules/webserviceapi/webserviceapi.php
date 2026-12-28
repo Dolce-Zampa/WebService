@@ -6,6 +6,7 @@ if (!defined('_PS_VERSION_')) {
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 require_once __DIR__ . '/classes/MlabMarketplaceShipping.php';
 require_once __DIR__ . '/classes/MlabFactoryConfigurator.php';
+require_once __DIR__ . '/classes/MlabFactoryHarnessCart.php';
 
 class webserviceapi extends PaymentModule
 {
@@ -23,7 +24,7 @@ class webserviceapi extends PaymentModule
     {
         $this->name = 'webserviceapi';
         $this->tab = 'administration';
-        $this->version = '1.1.5';
+        $this->version = '1.1.9';
         $this->author = 'MlabFactory - Marco De Felice';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -39,6 +40,7 @@ class webserviceapi extends PaymentModule
     {
         return parent::install()
             && $this->installConfigurator()
+            && $this->installHarnessCart()
             && $this->registerHook('moduleRoutes')
             && $this->registerHook('paymentOptions')
             && $this->registerHook('paymentReturn')
@@ -51,6 +53,30 @@ class webserviceapi extends PaymentModule
             && Configuration::updateValue(self::CONFIG_CHATGPT_IMAGE_PROMPT, '')
             && $this->registerHook('actionGetExtraMailTemplateVars')
             && $this->registerHook('actionEmailSendBefore');
+    }
+
+    public function installHarnessCart()
+    {
+        if (!MlabFactoryHarnessCart::install()
+            || !$this->registerHook(['actionProductPriceCalculation', 'actionValidateOrder'])) return false;
+        $active = Db::getInstance()->executeS('SELECT json FROM `' . _DB_PREFIX_ . 'webserviceapi_configurator` WHERE active=1');
+        if ($active === false) return false;
+        foreach ($active as $row) {
+            if (MlabFactoryConfigurator::typeFromJson($row['json']) === MlabFactoryConfigurator::TYPE_MADE_TO_MEASURE_HARNESS
+                && (!Configuration::updateGlobalValue('PS_CUSTOMIZATION_FEATURE_ACTIVE', 1)
+                    || !(bool) Configuration::get('PS_CUSTOMIZATION_FEATURE_ACTIVE'))) return false;
+        }
+        return Configuration::updateValue(MlabFactoryHarnessCart::SCHEMA_READY, 1);
+    }
+
+    public function hookActionProductPriceCalculation($params)
+    {
+        MlabFactoryHarnessCart::applyPrice($params);
+    }
+
+    public function hookActionValidateOrder($params)
+    {
+        MlabFactoryHarnessCart::copyOrder($params['order']);
     }
 
     public function installMarketplaceShipping()
@@ -114,10 +140,10 @@ class webserviceapi extends PaymentModule
             ));
     }
 
-    public function getProductConfigurator($productId)
+    public function getProductConfigurator($productId, $shopId = null)
     {
         $row = Db::getInstance()->getRow('SELECT `active`, `json` FROM `' . _DB_PREFIX_ . 'webserviceapi_configurator`
-            WHERE id_product = ' . (int) $productId . ' AND id_shop = ' . (int) $this->context->shop->id);
+            WHERE id_product = ' . (int) $productId . ' AND id_shop = ' . (int) ($shopId ?? $this->context->shop->id));
         $json = $row ? (string) $row['json'] : '';
         return array('configurator_active' => $row ? (bool) $row['active'] : false,
             'configurator_json' => $json);
@@ -138,6 +164,11 @@ class webserviceapi extends PaymentModule
     public function saveProductConfigurator($productId, $active, $json)
     {
         $this->validateConfiguratorJson($json, $active);
+        if ($active && MlabFactoryConfigurator::typeFromJson($json) === MlabFactoryConfigurator::TYPE_MADE_TO_MEASURE_HARNESS
+            && (!Configuration::updateGlobalValue('PS_CUSTOMIZATION_FEATURE_ACTIVE', 1)
+                || !(bool) Configuration::get('PS_CUSTOMIZATION_FEATURE_ACTIVE'))) {
+            throw new PrestaShopException('Unable to enable native product customization.');
+        }
         if (!Db::getInstance()->execute('INSERT INTO `' . _DB_PREFIX_ . 'webserviceapi_configurator`
             (`id_product`, `id_shop`, `active`, `json`) VALUES (' . (int) $productId . ', '
             . (int) $this->context->shop->id . ', ' . (int) (bool) $active . ", '" . pSQL($json, true) . "')

@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/../../classes/MlabFactoryHarnessQuote.php';
+require_once __DIR__ . '/../../classes/MlabFactoryHarnessCart.php';
 
 class webserviceapivalidationModuleFrontController extends ModuleFrontController
 {
@@ -16,8 +16,8 @@ class webserviceapivalidationModuleFrontController extends ModuleFrontController
             Tools::redirect('index.php?controller=order&step=1');
         }
         try {
-            (new MlabFactoryHarnessQuote($this->module, (int) $cart->id_shop))
-                ->assertOrderAllowed($cart->getProducts());
+            // Direct validation has no immutable checkout snapshot for a harness.
+            if (MlabFactoryHarnessCart::validateCart($this->module, $cart)) MlabFactoryHarnessCart::changed();
         } catch (MlabFactoryApiException $error) {
             $this->errors[] = $this->module->l('Il preventivo della pettorina non è ancora disponibile. Rimuovi la pettorina dal carrello per proseguire.');
             $this->redirectWithNotifications('index.php?controller=order&step=1');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PS\Webservice\Service\Payments;
 
 use Illuminate\Database\Capsule\Manager;
+use PS\Webservice\Domain\Object\HarnessCartLine;
 use PS\Webservice\Domain\Object\OrderSession;
 use PS\Webservice\Service\PurchaseProtection\ProtectionQuote;
 
@@ -351,7 +352,8 @@ final class CheckoutSnapshotService
             $productId = $this->positiveInteger($product['id_product'] ?? null, 'product ID');
             $quantity = $this->positiveInteger($product['quantity'] ?? null, 'product quantity');
             $unitAmount = $this->minorAmount($product['price_wt'] ?? null, 'product price');
-            $totalAmount = $unitAmount * $quantity;
+            $harness = HarnessCartLine::applies($product) ? HarnessCartLine::checkoutData($product) : null;
+            $totalAmount = $harness['totalCents'] ?? $unitAmount * $quantity;
             $sellerId = $this->optionalPositiveInteger($product['id_manufacturer'] ?? null);
             if ($protection !== null && $productId === $protection['product_id']) {
                 if (++$protectionLines !== 1 || $quantity !== 1 || $unitAmount < $protection['price_cents']
@@ -380,6 +382,9 @@ final class CheckoutSnapshotService
                 'name' => (string) ($product['name'] ?? ''),
                 'reference' => (string) ($product['reference'] ?? ''),
             ];
+            if ($harness !== null) {
+                $line['harness'] = $harness['configuration'];
+            }
             $lines[] = $line;
             $productsCents += $totalAmount;
             if ($sellerId !== null) {
@@ -487,6 +492,7 @@ final class CheckoutSnapshotService
                 'quantity' => $line['quantity'],
                 'unit_amount_tax_incl_cents' => $line['unit_amount_tax_incl_cents'],
                 'total_amount_tax_incl_cents' => $line['total_amount_tax_incl_cents'],
+                ...(isset($line['harness']) ? ['harness_configuration_hash' => $line['harness']['configurationHash']] : []),
             ], $payload['lines']),
         ];
         if (isset($payload['gift_card'])) {
