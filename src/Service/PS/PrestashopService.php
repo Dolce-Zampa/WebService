@@ -17,6 +17,7 @@ use PS\Webservice\Domain\Enums\ImageTail;
 use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\AdminApi\AdminApiOperation;
 use PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter;
+use PS\Webservice\Service\AdminApi\ProductFeatureAdminApiAdapter;
 use PS\Webservice\Service\AdminApi\TransportSelector;
 use PS\Webservice\Service\HttpServiceInterface;
 use PS\Webservice\Service\PS\PrestashopServiceInterface;
@@ -30,6 +31,7 @@ class PrestashopService implements PrestashopServiceInterface {
         HttpServiceInterface $httpService,
         protected ?TransportSelector $transportSelector = null,
         protected ?CategoryAdminApiAdapter $categoryAdminApiAdapter = null,
+        protected ?ProductFeatureAdminApiAdapter $productFeatureAdminApiAdapter = null,
     ) {
         $this->httpService = $httpService;
     }
@@ -137,6 +139,13 @@ class PrestashopService implements PrestashopServiceInterface {
      */
     public function getSpecificationsProductFeature(int $id, int $featureValueId): ProductFeatureEntity 
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::FeatureValuesGet)
+            && $this->productFeatureAdminApiAdapter !== null
+        ) {
+            return ProductFeatureEntity::create($this->productFeatureAdminApiAdapter->getFeatureValue($featureValueId, $id), $this);
+        }
+
         $this->httpService->setUrl("/product_feature_values/{$featureValueId}?display=full");
         $response = $this->httpService->invoke('GET');
 
