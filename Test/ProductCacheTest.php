@@ -58,6 +58,7 @@ final class ProductCacheTest extends TestCase
     {
         $http = $this->createMock(HttpServiceInterface::class);
         $http->method('getConfig')->willReturn(new WebserviceConfig('https://shop.test/api'));
+        $http->method('cacheContext')->willReturn('test-context');
         $http->expects($this->exactly($calls))->method('invoke')->willReturnSelf();
         if ($payload !== null) {
             $http->method('toArray')->willReturn($payload);

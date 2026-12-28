@@ -36,4 +36,6 @@ interface HttpServiceInterface {
     public function onError(callable $callback): void;  
 
     public function getConfig(): WebserviceConfig;
+
+    public function cacheContext(): string;
 }

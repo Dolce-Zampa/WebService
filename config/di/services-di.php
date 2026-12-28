@@ -311,3 +311,31 @@ $container->set(\PS\Webservice\Service\Withdrawal\WithdrawalService::class, func
         (string) env('WITHDRAWAL_SUPPORT_EMAIL', ''),
     );
 });
+
+/** Admin API PrestaShop 9.2 (DZ-149): core client only, no operation enabled by default.
+ *  fromEnvironment() never throws on missing env: the config is simply not configured,
+ *  and AccessTokenManager/AdminApiClient raise AdminApiConfigurationException only when used. */
+$container->set(\PS\Webservice\Service\AdminApi\AdminApiConfig::class, function ($c) {
+    return \PS\Webservice\Service\AdminApi\AdminApiConfig::fromEnvironment();
+});
+
+$container->set(\PS\Webservice\Service\AdminApi\AccessTokenManager::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\AccessTokenManager(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+        new \GuzzleHttp\Client(),
+    );
+});
+
+$container->set(\PS\Webservice\Service\AdminApi\AdminApiClient::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\AdminApiClient(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+        new \GuzzleHttp\Client(),
+        $c->get(\PS\Webservice\Service\AdminApi\AccessTokenManager::class),
+    );
+});
+
+$container->set(\PS\Webservice\Service\AdminApi\TransportSelector::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\TransportSelector(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+    );
+});
