@@ -4,11 +4,19 @@ declare(strict_types=1);
 namespace PS\Webservice\Service\PS;
 
 use Illuminate\Support\Collection;
+use PS\Webservice\Service\AdminApi\AdminApiOperation;
 
 class Category extends PrestashopService implements PrestashopServiceInterface
 {
     public function categoriesList(array $displayOptions = ['display' => 'full']): Collection
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::CategoriesList)
+            && $this->categoryListAdminApiAdapter !== null
+        ) {
+            return new Collection($this->categoryListAdminApiAdapter->listCategories($displayOptions));
+        }
+
         if (!empty($displayOptions)) {
             $queryString = http_build_query($displayOptions);
             $this->httpService->setUrl("/categories?{$queryString}");
