@@ -59,7 +59,11 @@ $container->set(\Elastic\Elasticsearch\ClientBuilder::class, function ($c) {
 
 $container->set(\PS\Webservice\Service\PS\Product::class, function ($c) {
     $httpService = $c->get(\PS\Webservice\Service\HttpService::class);
-    $service = new \PS\Webservice\Service\PS\Product($httpService);
+    $service = new \PS\Webservice\Service\PS\Product(
+        $httpService,
+        $c->get(\PS\Webservice\Service\AdminApi\TransportSelector::class),
+        $c->get(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class),
+    );
     $service->addRepository(
         $c->get(\PS\Webservice\Repositories\PrestashopRepository::class)
     );
@@ -151,7 +155,11 @@ $container->set(\PS\Webservice\Service\PS\Customer::class, function ($c) {
 
 $container->set(\PS\Webservice\Service\PS\Category::class, function ($c) {
     $httpService = $c->get(\PS\Webservice\Service\HttpService::class);
-    return new \PS\Webservice\Service\PS\Category($httpService);
+    return new \PS\Webservice\Service\PS\Category(
+        $httpService,
+        $c->get(\PS\Webservice\Service\AdminApi\TransportSelector::class),
+        $c->get(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class),
+    );
 });
 
 $container->set(\PS\Webservice\Service\PS\Cart::class, function ($c) {
@@ -190,7 +198,11 @@ $container->set(\PS\Webservice\Service\PS\PsModule::class, function ($c) {
 
 $container->set(\PS\Webservice\Service\PS\PrestashopService::class, function ($c) {
     $httpService = $c->get(\PS\Webservice\Service\HttpService::class);
-    return new \PS\Webservice\Service\PS\PrestashopService($httpService);
+    return new \PS\Webservice\Service\PS\PrestashopService(
+        $httpService,
+        $c->get(\PS\Webservice\Service\AdminApi\TransportSelector::class),
+        $c->get(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class),
+    );
 });
 
 // CORREZIONE: da get() a set()
@@ -336,6 +348,14 @@ $container->set(\PS\Webservice\Service\AdminApi\AdminApiClient::class, function 
 
 $container->set(\PS\Webservice\Service\AdminApi\TransportSelector::class, function ($c) {
     return new \PS\Webservice\Service\AdminApi\TransportSelector(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+    );
+});
+
+// DZ-150: categories.get adapter; transport choice stays in TransportSelector (fail-closed).
+$container->set(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiClient::class),
         $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
     );
 });
