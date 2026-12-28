@@ -17,6 +17,7 @@ use PS\Webservice\Domain\Enums\ImageTail;
 use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\AdminApi\AdminApiOperation;
 use PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter;
+use PS\Webservice\Service\AdminApi\ManufacturerAdminApiAdapter;
 use PS\Webservice\Service\AdminApi\TransportSelector;
 use PS\Webservice\Service\HttpServiceInterface;
 use PS\Webservice\Service\PS\PrestashopServiceInterface;
@@ -30,6 +31,7 @@ class PrestashopService implements PrestashopServiceInterface {
         HttpServiceInterface $httpService,
         protected ?TransportSelector $transportSelector = null,
         protected ?CategoryAdminApiAdapter $categoryAdminApiAdapter = null,
+        protected ?ManufacturerAdminApiAdapter $manufacturerAdminApiAdapter = null,
     ) {
         $this->httpService = $httpService;
     }

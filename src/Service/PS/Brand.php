@@ -9,11 +9,23 @@ use Illuminate\Support\Facades\Log;
 use PS\Webservice\Domain\Entities\ManufactureEntity;
 use PS\Webservice\Domain\Entities\ReviewEntity;
 use PS\Webservice\Domain\Models\PS\Manufacturers\Manufacturer;
+use PS\Webservice\Service\AdminApi\AdminApiOperation;
 
 class Brand extends PrestashopService implements PrestashopServiceInterface
 {
     public function brandsList(array $displayOptions = ['display' => 'full']): Collection
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::ManufacturersList)
+            && $this->manufacturerAdminApiAdapter !== null
+        ) {
+            $collection = new Collection();
+            foreach ($this->manufacturerAdminApiAdapter->listManufacturers($displayOptions) as $manufacturerData) {
+                $collection->push(ManufactureEntity::create($manufacturerData, $this));
+            }
+            return $collection;
+        }
+
         if (!empty($displayOptions)) {
             $queryString = http_build_query($displayOptions);
             $this->httpService->setUrl("/manufacturers?{$queryString}&filter[active]=1");
