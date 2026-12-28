@@ -63,6 +63,7 @@ $container->set(\PS\Webservice\Service\PS\Product::class, function ($c) {
         $httpService,
         $c->get(\PS\Webservice\Service\AdminApi\TransportSelector::class),
         $c->get(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class),
+        $c->get(\PS\Webservice\Service\AdminApi\ProductImageDeleteAdminApiAdapter::class),
     );
     $service->addRepository(
         $c->get(\PS\Webservice\Repositories\PrestashopRepository::class)
@@ -357,5 +358,12 @@ $container->set(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class, 
     return new \PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter(
         $c->get(\PS\Webservice\Service\AdminApi\AdminApiClient::class),
         $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+    );
+});
+
+// DZ-156: product_images.delete adapter; transport choice stays in TransportSelector (fail-closed).
+$container->set(\PS\Webservice\Service\AdminApi\ProductImageDeleteAdminApiAdapter::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\ProductImageDeleteAdminApiAdapter(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiClient::class),
     );
 });

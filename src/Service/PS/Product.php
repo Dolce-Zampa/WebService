@@ -11,6 +11,8 @@ use PS\Webservice\Domain\Entities\EntityExceptions;
 use PS\Webservice\Domain\Entities\FilterEntity;
 use PS\Webservice\Domain\Entities\ProductEntity;
 use PS\Webservice\Domain\Object\Filter;
+use PS\Webservice\Service\AdminApi\AdminApiException;
+use PS\Webservice\Service\AdminApi\AdminApiOperation;
 use PS\Webservice\Service\PS\ProductPromotionDates;
 
 class Product extends PrestashopService implements PrestashopServiceInterface
@@ -572,6 +574,13 @@ class Product extends PrestashopService implements PrestashopServiceInterface
      */
     public function deleteImage(int $productId, int $imageId): bool
     {
+        if ($this->transportSelector !== null
+            && $this->transportSelector->usesAdminApi(AdminApiOperation::ProductImagesDelete)
+            && $this->productImageDeleteAdminApiAdapter !== null
+        ) {
+            return $this->deleteImageViaAdminApi($productId, $imageId);
+        }
+
         try {
             $this->httpService->setUrl("/images/products/{$productId}/{$imageId}");
             $response = $this->httpService->invoke('DELETE');
@@ -586,6 +595,26 @@ class Product extends PrestashopService implements PrestashopServiceInterface
             Log::error("deleteImage: HTTP error for product #{$productId}, image #{$imageId}: " . $e->getMessage());
             throw new PrestashopConnectorException($this->httpService);
         }
+    }
+
+    private function deleteImageViaAdminApi(int $productId, int $imageId): bool
+    {
+        try {
+            $this->productImageDeleteAdminApiAdapter->deleteImage($productId, $imageId);
+        } catch (AdminApiException|\RuntimeException|\InvalidArgumentException $e) {
+            Log::error("deleteImage: Admin API error for product #{$productId}, image #{$imageId}", ['exception_type' => $e::class]);
+            throw new PrestashopConnectorException($this->httpService);
+        }
+
+        self::invalidateCacheTags(['product:' . $productId, 'product-catalog']);
+        try {
+            Cache::tags(['product:' . $productId])->flush();
+        } catch (\Throwable $e) {
+            Log::warning("deleteImage: unable to flush product cache tags for product #{$productId}", ['exception_type' => $e::class]);
+        }
+
+        Log::info("deleteImage: image #{$imageId} deleted for product #{$productId}");
+        return true;
     }
     
 }
