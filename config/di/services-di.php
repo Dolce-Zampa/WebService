@@ -159,6 +159,7 @@ $container->set(\PS\Webservice\Service\PS\Category::class, function ($c) {
         $httpService,
         $c->get(\PS\Webservice\Service\AdminApi\TransportSelector::class),
         $c->get(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class),
+        $c->get(\PS\Webservice\Service\AdminApi\CategoryListAdminApiAdapter::class),
     );
 });
 
@@ -202,6 +203,7 @@ $container->set(\PS\Webservice\Service\PS\PrestashopService::class, function ($c
         $httpService,
         $c->get(\PS\Webservice\Service\AdminApi\TransportSelector::class),
         $c->get(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class),
+        $c->get(\PS\Webservice\Service\AdminApi\CategoryListAdminApiAdapter::class),
     );
 });
 
@@ -357,5 +359,20 @@ $container->set(\PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter::class, 
     return new \PS\Webservice\Service\AdminApi\CategoryAdminApiAdapter(
         $c->get(\PS\Webservice\Service\AdminApi\AdminApiClient::class),
         $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+    );
+});
+
+// DZ-151: categories.list adapter; transport choice stays in TransportSelector (fail-closed).
+$container->set(\PS\Webservice\Service\AdminApi\AdminApiPaginator::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\AdminApiPaginator(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiClient::class),
+    );
+});
+
+$container->set(\PS\Webservice\Service\AdminApi\CategoryListAdminApiAdapter::class, function ($c) {
+    return new \PS\Webservice\Service\AdminApi\CategoryListAdminApiAdapter(
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiClient::class),
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiConfig::class),
+        $c->get(\PS\Webservice\Service\AdminApi\AdminApiPaginator::class),
     );
 });
