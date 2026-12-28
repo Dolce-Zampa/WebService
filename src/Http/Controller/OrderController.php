@@ -638,7 +638,12 @@ class OrderController extends CartController
                     return response(['error' => 'Purchase protection could not be added to the cart.'], 409);
                 }
             }
-            $orderSession = $this->makeOrder($newOrder, $this->orderService, $cart->toArray()['products'] ?? [], $cart->toArray(), $giftCode !== null);
+            $preparedCart = $cart->toArray();
+            if ($this->cartContainsHarness($preparedCart)
+                && ($this->checkoutSnapshots === null || ($preparedCart['currency_iso'] ?? null) !== 'EUR')) {
+                throw new \PS\Webservice\Service\PS\HarnessQuoteException('harness_pricing_unavailable');
+            }
+            $orderSession = $this->makeOrder($newOrder, $this->orderService, $preparedCart['products'] ?? [], $preparedCart, $giftCode !== null);
             if ($protectionQuote !== null) $orderSession->setPurchaseProtection($protectionQuote, $protectionProductId);
             if (is_string($inpostPointId) && $inpostPointId !== '') {
                 $orderSession->setInpostPointId($inpostPointId);
@@ -718,6 +723,8 @@ class OrderController extends CartController
             ], 201);
         } catch (GiftCardApiException $e) {
             return response(['error' => ['code' => $e->errorCode]], $e->httpStatus);
+        } catch (\PS\Webservice\Service\PS\HarnessQuoteException $e) {
+            return response($e->payload(), $e->getCode())->withHeader('Cache-Control', 'no-store');
         } catch (\InvalidArgumentException $e) {
             Log::critical('Error on create order', ['exception_type' => get_class($e)]);
             return response([
@@ -893,6 +900,9 @@ class OrderController extends CartController
         if (is_null($cart)) {
             return response(['error' => 'Cart not found or access denied'], 404);
         }
+        if ($this->cartContainsHarness($cart->toArray())) {
+            return response(['error' => 'This cart requires the standard checkout.'], 409);
+        }
 
         try {
             $paymentService = $this->stripeService;
@@ -926,4 +936,14 @@ class OrderController extends CartController
         $orderSession->setCheckoutSnapshotId($snapshot['id']);
     }
 
+    private function cartContainsHarness(array $cart): bool
+    {
+        foreach ($cart['products'] ?? [] as $product) {
+            if (\PS\Webservice\Domain\Object\HarnessCartLine::applies($product)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

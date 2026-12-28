@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/MlabFactoryCartNotes.php';
 require_once __DIR__ . '/MlabFactoryApiException.php';
+require_once __DIR__ . '/MlabFactoryHarnessCart.php';
 
 class MlabFactoryApiHelper
 {
@@ -272,6 +273,7 @@ class MlabFactoryApiHelper
 
     public static function serializeCart(Cart $cart)
     {
+        MlabFactoryHarnessCart::assertRuntime($cart);
         $cartProducts = $cart->getProducts();
         $protectionId = self::getPurchaseProtectionConfig('purchase_protection_product_id', 'PURCHASE_PROTECTION_PRODUCT_ID');
         $protectionId = (int) $protectionId;
@@ -284,9 +286,12 @@ class MlabFactoryApiHelper
         if (!empty($productIds)) {
             $metadata = Db::getInstance()->executeS(
                 'SELECT p.id_product, p.id_manufacturer, p.id_supplier, p.is_virtual,
-                    m.name AS manufacturer_name, pl.link_rewrite
+                    m.name AS manufacturer_name, pl.link_rewrite,
+                    c.active AS configurator_active, c.json AS configurator_json
                 FROM `' . _DB_PREFIX_ . 'product` p
                 LEFT JOIN `' . _DB_PREFIX_ . 'manufacturer` m ON m.id_manufacturer = p.id_manufacturer
+                LEFT JOIN `' . _DB_PREFIX_ . 'webserviceapi_configurator` c ON c.id_product = p.id_product
+                    AND c.id_shop = ' . (int) $cart->id_shop . '
                 LEFT JOIN `' . _DB_PREFIX_ . 'product_lang` pl ON pl.id_product = p.id_product
                     AND pl.id_lang = ' . (int) $cart->id_lang . '
                     AND pl.id_shop = ' . (int) $cart->id_shop . '
@@ -306,12 +311,15 @@ class MlabFactoryApiHelper
 
             //get image id
             $idImage = self::getCoverImage($product);
+            $harness = MlabFactoryHarnessCart::stored($cart, (int) $product['id_product'], (int) ($product['id_customization'] ?? 0));
             $products[] = array(
                 'id_product' => (int) $product['id_product'],
                 'id_image' => $idImage,
                 'id_product_attribute' => (int) $product['id_product_attribute'],
                 'id_customization' => (int) $product['id_customization'],
                 'notes' => MlabFactoryCartNotes::get($cart, (int) $product['id_product'], (int) $product['id_customization']),
+                'requires_harness_quote' => MlabFactoryHarnessQuote::isHarness($metadata) || $harness !== null,
+                'harness' => $harness,
                 'name' => (string) $product['name'],
                 'is_virtual' => (bool) ($metadata['is_virtual'] ?? $product['is_virtual'] ?? false),
                 'is_purchase_protection' => $protectionId > 0 && (int) $product['id_product'] === $protectionId,

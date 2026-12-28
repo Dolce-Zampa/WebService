@@ -10,6 +10,10 @@ $app->addRoutingMiddleware();
 $errorMiddleware = $app->addErrorMiddleware(true, true, true, $logger);
 $errorMiddleware->setDefaultErrorHandler(function (\Slim\Http\ServerRequest $request, Throwable $e) use ($logger, $app) {
 
+    if ($e instanceof \PS\Webservice\Service\PS\HarnessQuoteException) {
+        return response($e->payload(), $e->getCode())->withHeader('Cache-Control', 'no-store');
+    }
+
     $procId = uniqid();
     // Whitelist frame metadata: exception messages, objects and arguments can contain personal data or credentials.
     $stack = array_map(static fn (array $frame): array => array_filter([
