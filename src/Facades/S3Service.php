@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Facade;
  * 
  * @method bool uploadFile(string $key, string $filePath)
  * @method bool deleteFile(string $key)
+ * @method void ensurePrivateNecklaceStorage()
+ * @method bool uploadPrivateNecklaceImage(string $key, string $filePath)
+ * @method string privateImageUrl(string $key)
  * @method string uploadAvatarToS3(\Psr\Http\Message\UploadedFileInterface $uploadedFile, string $fileName)
  * 
  * @see \PS\Webservice\Service\AWS\S3ManagerService

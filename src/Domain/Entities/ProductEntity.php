@@ -162,10 +162,13 @@ class ProductEntity extends Entity implements ObjectInterface
     private function buildConfigurator(): void
     {
         $productId = $this->getId();
-        $configurator = ProductConfigurator::where('id_product', $productId)->where('active', 1)->first('json');
+        $shopId = $this->service instanceof \PS\Webservice\Service\PS\PrestashopService
+            ? $this->service->getShopId() : (int) env('PS_SHOP_ID', 1);
+        $configurator = ProductConfigurator::activeForShop($productId, $shopId);
 
-        if ($configurator) {
-            $this->data['associations']['configurator'] = json_decode($configurator->json, true);
+        unset($this->data['associations']['configurator']);
+        if ($configurator !== null) {
+            $this->data['associations']['configurator'] = $configurator;
         }
     }
 

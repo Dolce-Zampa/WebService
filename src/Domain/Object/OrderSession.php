@@ -159,6 +159,27 @@ class OrderSession implements ObjectInterface
             $productData['images'] = [build_product_image_url($imageId, $name, 'small_default')];
         }
 
+        $necklace = $product['necklace'] ?? null;
+        if (is_array($necklace)) {
+            $hash = $necklace['configurationHash'] ?? '';
+            if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)
+                || !is_numeric($product['total_wt'] ?? null) || !is_finite((float) $product['total_wt'])
+                || (int) ($product['id_customization'] ?? 0) <= 0) {
+                throw new \InvalidArgumentException('Invalid necklace checkout line.');
+            }
+            $productData['metadata']['id_customization'] = (string) $product['id_customization'];
+            $productData['metadata']['necklace_hash'] = $hash;
+            $quantity = (int) $product['quantity'];
+            $total = (int) round((float) $product['total_wt'] * 100);
+            if ($total < 0) throw new \InvalidArgumentException('Invalid necklace line total.');
+            $low = intdiv($total, $quantity); $remainder = $total % $quantity;
+            // Two integer-cent Stripe rows preserve a native line total with fractional unit cents.
+            foreach ([[$low, $quantity - $remainder], [$low + 1, $remainder]] as [$unit, $count]) {
+                if ($count > 0) $this->data['line_items'][] = ['price_data' => ['currency' => 'eur', 'product_data' => $productData,
+                    'unit_amount' => $unit], 'quantity' => $count];
+            }
+            return;
+        }
         $this->data['line_items'][] = [
             'price_data' => [
                 'currency' => 'eur',

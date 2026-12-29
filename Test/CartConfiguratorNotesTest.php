@@ -8,6 +8,24 @@ use PS\Webservice\Domain\Object\WebserviceConfig;
 
 final class CartConfiguratorNotesTest extends TestCase
 {
+    public function test_necklace_selection_is_forwarded_on_add_and_update_without_client_prices(): void
+    {
+        $selection = ['combinationId' => 102, 'tagShape' => 'heart', 'letteringType' => 'gold',
+            'name' => 'Fido', 'charms' => ['paw', 'paw'], 'previewId' => str_repeat('a', 32)];
+        $http = $this->createMock(HttpServiceInterface::class);
+        $http->method('failed')->willReturn(false);
+        $http->method('getConfig')->willReturn(new WebserviceConfig('https://example.test'));
+        $http->expects(self::exactly(2))->method('invoke')->with('POST', self::callback(function ($payload) use ($selection) {
+            self::assertSame($selection, $payload['cart']['products'][0]['necklace']);
+            self::assertArrayNotHasKey('price', $payload['cart']['products'][0]);
+            return true;
+        }))->willReturnSelf();
+        $service = new Cart($http);
+        $input = ['productId' => 10, 'productAttributeId' => 102, 'qty' => 1, 'necklace' => $selection, 'price' => 0];
+        $service->newCart($input);
+        $service->updateCart($input + ['customizationId' => 23], 99, 5, true);
+    }
+
     public function test_new_cart_forwards_notes_with_variant_and_existing_customizations(): void
     {
         $notes = 'Configurazione prodotto — Colori: #fff, #000; Taglia: M';

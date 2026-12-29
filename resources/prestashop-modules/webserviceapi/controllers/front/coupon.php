@@ -1,6 +1,7 @@
 <?php
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
 require_once dirname(__FILE__) . '/../../classes/MlabMarketplaceShipping.php';
+require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
 
 class webserviceapicouponModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -105,6 +106,8 @@ class webserviceapicouponModuleFrontController extends MlabFactoryApiBaseModuleF
             if (!$cart->update()) {
                 throw new MlabFactoryApiException('Unable to update checkout cart.', 500);
             }
+            MlabFactoryCoupon::setContext($cart, $this->context);
+            MlabNecklaceCart::validateCart($cart, true);
             foreach ($cart->getCartRules(CartRule::FILTER_ACTION_ALL, false) as $existing) {
                 $error = MlabFactoryCoupon::error(new CartRule((int) $existing['id_cart_rule']), $cart, $this->context);
                 if ($error !== null) {

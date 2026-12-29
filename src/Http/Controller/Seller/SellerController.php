@@ -132,7 +132,16 @@ class SellerController
                             if (trim((string) $customization->value) !== '') $details[] = ['label' => $customization->label ?: 'Personalizzazione', 'value' => (string) $customization->value];
                         }
                     }
-                    $products[] = ['id' => (int) $line->id_order_detail, 'name' => (string) $line->product_name, 'image' => isset($images[(int) $line->product_id]) ? build_product_image_url($images[(int) $line->product_id], (string) $line->product_name, 'small_default') : null, 'quantity' => (int) $line->product_quantity, 'unit_price_tax_incl' => $line->unit_price_tax_incl === null ? null : (float) $line->unit_price_tax_incl, 'details' => $details];
+                    $necklace = null;
+                    if ((int) $line->id_customization > 0 && $db->getSchemaBuilder()->hasTable('webserviceapi_necklace_order')) {
+                        $record = $db->table('webserviceapi_necklace_order')->where('id_order', $order->id_order)
+                            ->where('id_customization', $line->id_customization)->where('id_product', $line->product_id)->first();
+                        if ($record !== null) {
+                            $metadata = json_decode($record->configuration_json, true);
+                            if (is_array($metadata)) $necklace = \PS\Webservice\Service\Necklace\NecklacePresentation::decorate($metadata);
+                        }
+                    }
+                    $products[] = ['id' => (int) $line->id_order_detail, 'name' => (string) $line->product_name, 'image' => isset($images[(int) $line->product_id]) ? build_product_image_url($images[(int) $line->product_id], (string) $line->product_name, 'small_default') : null, 'quantity' => (int) $line->product_quantity, 'unit_price_tax_incl' => $line->unit_price_tax_incl === null ? null : (float) $line->unit_price_tax_incl, 'details' => $details, 'necklace' => $necklace];
                 }
                 $items[] = ['id' => (int) $order->id_order, 'reference' => (string) $order->reference, 'date' => (string) $order->date_add, 'status_id' => (int) $order->current_state, 'status' => $order->status ?: 'Stato ' . $order->current_state, 'currency' => $order->currency, 'tracking' => $tracking[$order->id_order] ?? null, 'items' => $products];
             }

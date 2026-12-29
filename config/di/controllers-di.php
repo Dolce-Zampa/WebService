@@ -162,3 +162,15 @@ $container->set(\PS\Webservice\Http\Controller\PetProfessionalServiceController:
 $container->set(\PS\Webservice\Http\Controller\WithdrawalController::class, function ($c) {
     return new \PS\Webservice\Http\Controller\WithdrawalController($c->get(\PS\Webservice\Service\Withdrawal\WithdrawalService::class));
 });
+
+$container->set(\PS\Webservice\Service\Necklace\NecklacePreviewAccess::class, function ($c) use ($capsule) {
+    return new \PS\Webservice\Service\Necklace\NecklacePreviewAccess($capsule->getConnection());
+});
+$container->set(\PS\Webservice\Http\Controller\NecklacePreviewController::class, function ($c) {
+    return new \PS\Webservice\Http\Controller\NecklacePreviewController(
+        new \PS\Webservice\Service\Necklace\NecklacePreviewService(
+            new \PS\Webservice\Service\Necklace\NecklacePreviewGateway($c->get(\PS\Webservice\Service\HttpService::class)),
+            $c->get(\PS\Webservice\Service\OpenAIService::class)
+        ), $c->get(\PS\Webservice\Service\Necklace\NecklacePreviewAccess::class)
+    );
+});

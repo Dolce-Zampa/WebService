@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../classes/MlabNecklaceCart.php';
 
 class webserviceapivalidationModuleFrontController extends ModuleFrontController
 {
@@ -27,6 +28,9 @@ class webserviceapivalidationModuleFrontController extends ModuleFrontController
                 Tools::redirect('index.php?controller=order&step=1');
             }
 
+            if (MlabNecklaceCart::validateCart($cart, false)) {
+                throw new MlabFactoryApiException('Use the verified API checkout for necklaces.', 409);
+            }
             $amountPaid = (float) $cart->getOrderTotal(true, Cart::BOTH);
             $this->addCustomCartRule($cart, $amountPaid);
 

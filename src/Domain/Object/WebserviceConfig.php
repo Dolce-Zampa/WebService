@@ -75,6 +75,16 @@ final class WebserviceConfig {
         return "&" . http_build_query($this->queryParams);
     }   
 
+    /** Shop scope used by the direct configurator lookup and product caches. */
+    public function getShopId(): int
+    {
+        $id = filter_var($this->queryParams['id_shop'] ?? 1, FILTER_VALIDATE_INT);
+        if ($id === false || $id <= 0) {
+            throw new InvalidArgumentException('A positive PrestaShop shop ID is required.');
+        }
+        return $id;
+    }
+
     public function getHeaders(): mixed
     {
         return $this->header;
