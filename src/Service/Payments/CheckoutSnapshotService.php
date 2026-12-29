@@ -496,6 +496,8 @@ final class CheckoutSnapshotService
         $verification = [
             'version' => $payload['version'],
             'cart_id' => $payload['cart_id'],
+            'customer_id' => $payload['customer_id'],
+            'guest_id' => $payload['guest_id'],
             'carrier_id' => $payload['carrier_id'],
             'currency' => $payload['currency'],
             'totals' => $payload['totals'],

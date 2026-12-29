@@ -7,6 +7,7 @@ use PS\Webservice\Domain\Entities\CartEntity;
 use PS\Webservice\Domain\Entities\CustomerEntity;
 use PS\Webservice\Domain\Object\OrderSession;
 use PS\Webservice\Http\Controller\OrderController;
+use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\Payments\PaymentGatewayInterface;
 use PS\Webservice\Service\Payments\PaymentService;
 use PS\Webservice\Service\PS\Order;
@@ -60,7 +61,7 @@ final class CheckoutIdempotencyTest extends TestCase
                 $sessions[] = $session;
                 return 'https://checkout.example.test/session-' . count($sessions);
             });
-        $controller = new OrderController($orderService, $gateway);
+        $controller = new OrderController($orderService, $gateway, $this->customers());
 
         $first = $controller->createOrder($this->request(), $this->createMock(ResponseInterface::class), []);
         $retry = $controller->createOrder($this->request(), $this->createMock(ResponseInterface::class), []);
@@ -74,6 +75,8 @@ final class CheckoutIdempotencyTest extends TestCase
         self::assertCount(1, $sessions);
 
         $firstPayload = $sessions[0]->toArray();
+        self::assertSame('5', (string) $firstPayload['metadata']['id_customer']);
+        self::assertEmpty($firstPayload['metadata']['id_guest']);
         self::assertMatchesRegularExpression(
             '/^dz_checkout_v1_[a-f0-9]{64}_[1-9][0-9]*$/',
             $firstPayload['metadata']['checkout_attempt_key']
@@ -159,6 +162,7 @@ final class CheckoutIdempotencyTest extends TestCase
             ->getMock();
         $cart = CartEntity::create([
             'id' => 10,
+            'id_customer' => 5,
             'id_carrier' => 2,
             'products' => [[
                 'id_product' => 7,
@@ -180,6 +184,7 @@ final class CheckoutIdempotencyTest extends TestCase
     private function request(): ServerRequestInterface
     {
         $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
         $request->method('getParsedBody')->willReturn([
             'id' => 1,
             'id_cart' => 10,
@@ -205,5 +210,26 @@ final class CheckoutIdempotencyTest extends TestCase
         ]);
 
         return $request;
+    }
+
+    public function testAuthenticatedBuyerCannotCreateAGuestPayment(): void
+    {
+        $gateway = $this->createMock(PaymentGatewayInterface::class);
+        $gateway->expects(self::never())->method('createPaymentSession');
+        $orders = $this->createMock(Order::class);
+        $orders->expects(self::never())->method('getCartFromId');
+        $request = (new \GuzzleHttp\Psr7\ServerRequest('POST', '/api/order'))
+            ->withAttribute('user_id', 'buyer')
+            ->withParsedBody(['id_cart' => 10, 'id_guest' => 16, 'is_guest' => true]);
+        $response = (new OrderController($orders, $gateway, $this->customers()))
+            ->createOrder($request, new \GuzzleHttp\Psr7\Response(), []);
+        self::assertSame(403, $response->getStatusCode());
+    }
+
+    private function customers(): PrestashopRepository
+    {
+        $customers = $this->createMock(PrestashopRepository::class);
+        $customers->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        return $customers;
     }
 }

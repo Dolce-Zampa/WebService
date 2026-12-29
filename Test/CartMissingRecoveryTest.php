@@ -54,8 +54,11 @@ final class CartMissingRecoveryTest extends TestCase
         $cart->expects(self::never())->method('newCart');
         $request = $this->createMock(ServerRequestInterface::class);
         $request->method('getParsedBody')->willReturn($this->payload(false));
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
+        $customers = $this->createMock(\PS\Webservice\Repositories\PrestashopRepository::class);
+        $customers->method('findUserIdFromSub')->with('buyer')->willReturn(12);
         $this->expectException(CartUpdateNotFoundException::class);
-        (new CartController($cart))->updateCart($request, $this->createMock(ResponseInterface::class), ['cartId' => '885']);
+        (new CartController($cart, null, $customers))->updateCart($request, $this->createMock(ResponseInterface::class), ['cartId' => '885']);
     }
 
     public function testLookupFailureDoesNotCreateCart(): void

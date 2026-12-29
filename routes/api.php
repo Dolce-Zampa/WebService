@@ -14,7 +14,9 @@ $app->get('/api/inpost/points', PS\Webservice\Http\Controller\InpostPointsContro
 
 /** Carts api */
 $app->get('/api/cart/product/upselling', PS\Webservice\Http\Controller\CartController::class . ':upsellingCart')->addMiddleware(new \PS\Webservice\Http\Middleware\CachingMiddleware('upselling-cart'));
-$app->get('/api/cart/list/{customerId}', PS\Webservice\Http\Controller\CartController::class . ':cartList')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->get('/api/cart/list/{customerId}', PS\Webservice\Http\Controller\CartController::class . ':getCartList')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->get('/api/cart/account', PS\Webservice\Http\Controller\CartController::class . ':accountCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
+$app->post('/api/cart/{cartId}/claim', PS\Webservice\Http\Controller\CartController::class . ':claimGuestCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
 $app->get('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':getCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
 $app->post('/api/cart', PS\Webservice\Http\Controller\CartController::class . ':createCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
 $app->post('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':updateCart')->add(\PS\Webservice\Http\Middleware\NecklacePreviewResponseMiddleware::class)->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
@@ -22,7 +24,7 @@ $app->delete('/api/cart/{cartId}', PS\Webservice\Http\Controller\CartController:
 $app->get('/api/cart-rules', PS\Webservice\Http\Controller\CartController::class . ':getCartRules');
 $app->get('/api/cart-rules/coupon/featured', PS\Webservice\Http\Controller\CartController::class . ':getFeaturedCoupons');
 $app->get('/api/cart-rules/coupon/{code}', PS\Webservice\Http\Controller\CartController::class . ':getCouponDetail');
-$app->post('/api/cart-rules/coupon/{code}/validate/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':validateCoupon');
+$app->post('/api/cart-rules/coupon/{code}/validate/{cartId}', PS\Webservice\Http\Controller\CartController::class . ':validateCoupon')->add(new \PS\Webservice\Http\Middleware\OptionalAuthenticationMiddleware());
 
 /** Password reset */
 $app->group('/api', function () use ($app) {

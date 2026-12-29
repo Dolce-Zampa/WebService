@@ -10,6 +10,8 @@ use PS\Webservice\Facades\JsonDataStorage;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use PS\Webservice\Service\PS\Cart;
+use PS\Webservice\Repositories\PrestashopRepository;
+use PS\Webservice\Service\Necklace\NecklacePreviewAccess;
 use PS\Webservice\Service\PS\CartUpdateNotFoundException;
 use PS\Webservice\Service\PurchaseProtection\CartPaymentGuard;
 use PS\Webservice\Service\PurchaseProtection\CheckoutCartLock;
@@ -17,15 +19,86 @@ use PS\Webservice\Service\PurchaseProtection\CheckoutCartLock;
 class CartController extends Controller {
     protected Cart $cartService;
 
-    public function __construct(Cart $cartService, private readonly ?CartPaymentGuard $cartPaymentGuard = null)
+    public function __construct(
+        Cart $cartService,
+        private readonly ?CartPaymentGuard $cartPaymentGuard = null,
+        private readonly ?PrestashopRepository $cartCustomers = null,
+        private readonly ?NecklacePreviewAccess $guestCartAccess = null,
+    )
     {
         $this->cartService = $cartService;
     }
 
+    private function cartCustomerId(Request $request): ?int
+    {
+        $sub = $request->getAttribute('user_id');
+        return is_string($sub) && $sub !== '' ? $this->cartCustomers?->findUserIdFromSub($sub) : null;
+    }
+
+    private function cartOwnerMatches(Request $request, ?int $customerId, ?int $cartId = null): bool
+    {
+        if ($this->cartCustomerId($request) !== $customerId) return false;
+        if ($customerId !== null) return true;
+        if ($request->hasHeader('Authorization')) return false;
+        return $cartId === null || !CheckoutCartLock::enabled()
+            || $this->guestCartAccess?->hasGuestCartProof($cartId, $request->getHeaderLine('X-Necklace-Preview-Key')) === true;
+    }
+
+    public function accountCart(Request $request, Response $response, array $argv): Response
+    {
+        $customerId = $this->cartCustomerId($request);
+        if ($customerId === null) return response(['error' => 'Unauthorized.'], 401);
+
+        try {
+            $cartId = filter_var($request->getQueryParams()['cart_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $cart = $cartId !== false ? $this->cartService->openAccountCart($customerId, $cartId) : null;
+            $cart ??= $this->cartService->openAccountCart($customerId);
+            return response(['customer_id' => $customerId, 'cart' => $cart?->toArray()]);
+        } catch (\Exception $error) {
+            return response(['error' => 'Account cart unavailable.'], 503);
+        }
+    }
+
+    public function claimGuestCart(Request $request, Response $response, array $argv): Response
+    {
+        $customerId = $this->cartCustomerId($request);
+        if ($customerId === null) return response(['error' => 'Unauthorized.'], 401);
+        $cartId = filter_var($argv['cartId'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $key = $request->getHeaderLine('X-Necklace-Preview-Key');
+        if ($cartId === false || !preg_match('/^[a-f0-9]{64}$/D', $key)) {
+            return response(['error' => 'Guest cart ownership proof is required.'], 403);
+        }
+        // Native cart writers and checkout must share the same lock as the transfer.
+        if (!CheckoutCartLock::enabled() || $this->cartPaymentGuard === null || $this->guestCartAccess === null) {
+            return response(['error' => 'Cart association is temporarily unavailable.'], 503);
+        }
+
+        try {
+            return (new CheckoutCartLock())->run($cartId, function () use ($cartId, $customerId, $key) {
+                $cart = $this->cartService->openAccountCart($customerId, $cartId);
+                if ($cart !== null) {
+                    return response(['customer_id' => $customerId, 'cart' => $cart->toArray()]);
+                }
+                if (!$this->guestCartAccess->hasGuestCartProof($cartId, $key)) {
+                    return response(['error' => 'Guest cart ownership could not be verified.'], 403);
+                }
+                $this->cartPaymentGuard->assertNoPendingMutation($cartId);
+                $this->cartPaymentGuard->retireUnpaidSessions($cartId);
+                $cart = $this->cartService->claimGuestCart($cartId, $customerId, $key);
+                return response(['customer_id' => $customerId, 'cart' => $cart->toArray()]);
+            });
+        } catch (\Throwable $error) {
+            return response(['error' => 'Cart association could not be completed.'], 409);
+        }
+    }
+
     public function getCartList(Request $request, Response $response, array $argv): Response
     {
-        $customerId = $argv['customerId'];
-        $cartList = $this->cartService->getCartListFromUserId($customerId);
+        $customerId = (int) $argv['customerId'];
+        if ($customerId <= 0 || !$this->cartOwnerMatches($request, $customerId)) {
+            return response(['error' => 'Cart not found.'], 404);
+        }
+        $cartList = $this->cartService->getCartListFromUserId((string) $customerId);
         
         if(is_null($cartList)) {
             return response([], 404);
@@ -39,15 +112,19 @@ class CartController extends Controller {
     {
         $cartId = (int) $argv['cartId'];
         $queryParams = $request->getQueryParams();
-        $customerId = (int) isset($queryParams['id_customer']) ? $queryParams['id_customer'] : null;
-        $guestId =(int) isset($queryParams['id_guest']) ? $queryParams['id_guest'] : null;
+        $customerId = isset($queryParams['id_customer']) ? (int) $queryParams['id_customer'] : null;
+        $guestId = isset($queryParams['id_guest']) ? (int) $queryParams['id_guest'] : null;
 
         if ($customerId === null && $guestId === null) {
             return response(['error' => 'Customer ID or guest ID is required to access cart'], 403);
         }
 
+        if ($cartId <= 0 || ($customerId !== null && $guestId !== null) || ($guestId !== null && $guestId <= 0)
+            || !$this->cartOwnerMatches($request, $customerId, $cartId)) {
+            return response(['error' => 'Cart not found.'], 404);
+        }
         $cart = $this->cartService->getCartFromId($cartId, $customerId, $guestId);
-        if(is_null($cart)) {
+        if ($cart === null || (int) ($cart->toArray()['id_customer'] ?? 0) !== ($customerId ?? 0)) {
             return response([], 404);
         }
 
@@ -76,6 +153,10 @@ class CartController extends Controller {
         $cartId = $argv['cartId'];
         $isGuest = (bool) ($payload['isGuest'] ?? false);
         $customerId = $payload['customerId'] ?? null;
+        if (filter_var($customerId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false
+            || !$this->cartOwnerMatches($request, $isGuest ? null : (int) $customerId, (int) $cartId)) {
+            return response(['error' => 'Cart not found.'], 404);
+        }
         $operation = isset($payload['op']) ? (string) $payload['op'] : 'up';
 
         if (CheckoutCartLock::enabled()) {
@@ -122,7 +203,16 @@ class CartController extends Controller {
             throw new \InvalidArgumentException('Invalid payload format', 400);
         }
 
-        //find customerId from cookie session
+        $customerId = $this->cartCustomerId($request);
+        if ($customerId === null && ($request->hasHeader('Authorization')
+                || !empty($payload['id_customer']) || (empty($payload['isGuest']) && !empty($payload['customerId'])))) {
+            return response(['error' => 'Unauthorized.'], 401);
+        }
+        // The authenticated customer always owns a newly created cart.
+        if ($customerId !== null) {
+            $payload['id_customer'] = $customerId;
+            unset($payload['id_guest']);
+        }
         $cart = $this->cartService->newCart($payload);
 
         if($cart->failed()) {
@@ -153,12 +243,16 @@ class CartController extends Controller {
         $cartId = $argv['cartId'];
         $params = $request->getParsedBody();
         $payload = $request->getParsedBody();
-        $isGuest = (bool) $params['isGuest'] ?? false;
-        $customerId = empty($isGuest) ? $payload['customerId'] : null;
-        $guestId = $isGuest == true ? $payload['customerId'] : null;
+        $isGuest = (bool) ($params['isGuest'] ?? false);
+        $customerId = !$isGuest ? ($payload['customerId'] ?? null) : null;
+        $guestId = $isGuest ? ($payload['customerId'] ?? null) : null;
 
         if ($customerId === null && $guestId === null) {
             return response(['error' => 'Customer ID or guest ID is required to delete cart'], 403);
+        }
+        if (filter_var($customerId ?? $guestId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false
+            || !$this->cartOwnerMatches($request, $customerId === null ? null : (int) $customerId, (int) $cartId)) {
+            return response(['error' => 'Cart not found.'], 404);
         }
 
         if (CheckoutCartLock::enabled()) {
@@ -228,6 +322,10 @@ class CartController extends Controller {
 
         if ($customerId === null && $guestId === null) {
             return response(['error' => 'Either customer_id or guest_id must be provided as a query parameter'], 400);
+        }
+        if (($customerId !== null && $guestId !== null)
+            || !$this->cartOwnerMatches($request, $customerId === null ? null : (int) $customerId, (int) $cartId)) {
+            return response(['error' => 'Cart not found.'], 404);
         }
 
         $isValid = $this->cartService->validateCoupon($code, $cartId, $customerId, $guestId);

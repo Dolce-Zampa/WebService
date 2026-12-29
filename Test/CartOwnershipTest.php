@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use PS\Webservice\Domain\Entities\CartEntity;
 use PS\Webservice\Http\Controller\CartController;
+use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\PS\Cart;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -43,16 +44,15 @@ final class CartOwnershipTest extends TestCase
             ->onlyMethods(['getCartFromId'])
             ->getMock();
 
-        // PS service returns null → cart not found for this owner
-        $cartService->expects($this->once())
-            ->method('getCartFromId')
-            ->with(42, 99, null)
-            ->willReturn(null);
+        $cartService->expects($this->never())->method('getCartFromId');
 
-        $controller = new CartController($cartService);
+        $customers = $this->createMock(PrestashopRepository::class);
+        $customers->method('findUserIdFromSub')->with('customer-sub')->willReturn(5);
+        $controller = new CartController($cartService, null, $customers);
 
         $request = $this->createMock(ServerRequestInterface::class);
         $request->method('getQueryParams')->willReturn(['id_customer' => 99]);
+        $request->method('getAttribute')->with('user_id')->willReturn('customer-sub');
 
         $response = $this->createMock(ResponseInterface::class);
 
@@ -97,7 +97,7 @@ final class CartOwnershipTest extends TestCase
             ->getMock();
 
         $cartEntity = CartEntity::create(
-            ['id' => 42, 'products' => []],
+            ['id' => 42, 'id_customer' => 5, 'products' => []],
             $stubCartService
         );
 
@@ -106,10 +106,13 @@ final class CartOwnershipTest extends TestCase
             ->with(42, 5, null)
             ->willReturn($cartEntity);
 
-        $controller = new CartController($cartService);
+        $customers = $this->createMock(PrestashopRepository::class);
+        $customers->method('findUserIdFromSub')->with('customer-sub')->willReturn(5);
+        $controller = new CartController($cartService, null, $customers);
 
         $request = $this->createMock(ServerRequestInterface::class);
         $request->method('getQueryParams')->willReturn(['id_customer' => 5]);
+        $request->method('getAttribute')->with('user_id')->willReturn('customer-sub');
 
         $response = $this->createMock(ResponseInterface::class);
 

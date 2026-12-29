@@ -48,6 +48,8 @@ $container->set(\PS\Webservice\Http\Controller\CartController::class, function (
         \PS\Webservice\Service\PurchaseProtection\CheckoutCartLock::enabled() ? new \PS\Webservice\Service\PurchaseProtection\CartPaymentGuard(
             $capsule, $c->get(\PS\Webservice\Service\Payments\PaymentService::class)
         ) : null,
+        $c->get(\PS\Webservice\Repositories\PrestashopRepository::class),
+        $c->get(\PS\Webservice\Service\Necklace\NecklacePreviewAccess::class),
     );
 });
 
@@ -65,6 +67,7 @@ $container->set(\PS\Webservice\Http\Controller\OrderController::class, function 
         new \PS\Webservice\Service\GiftCard\GiftCardCheckoutRateLimiter(),
         $c->get(\PS\Webservice\Service\PickupPoints\InpostCheckout::class),
         new \PS\Webservice\Service\PurchaseProtection\CartPaymentGuard($capsule, $payment),
+        $c->get(\PS\Webservice\Service\Necklace\NecklacePreviewAccess::class),
     );
 });
 

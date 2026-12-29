@@ -22,6 +22,38 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         else $this->httpService->setUrl($legacyPath);
     }
 
+    public function openAccountCart(int $customerId, ?int $cartId = null): ?CartEntity
+    {
+        $this->httpService->setModuleController('cart', [
+            'open_account_cart' => 1, 'id_customer' => $customerId, 'id_cart' => $cartId,
+        ]);
+        $result = $this->httpService->invoke('GET');
+        if ($result->getHttpCode() === 404) return null;
+        if ($result->failed()) throw new PrestashopConnectorException($result);
+        $cart = $result->toArray()['data']['cart'] ?? null;
+        if (!is_array($cart) || (int) ($cart['id_customer'] ?? 0) !== $customerId) {
+            throw new \RuntimeException('Invalid account cart.');
+        }
+        return CartEntity::create($cart, $this);
+    }
+
+    public function claimGuestCart(int $cartId, int $customerId, string $key): CartEntity
+    {
+        $this->httpService->setModuleController('cart');
+        $result = $this->httpService->invoke('POST', [
+            'action' => 'claim_guest_cart',
+            'id_cart' => $cartId,
+            'id_customer' => $customerId,
+            'previewAccessKey' => $key,
+        ]);
+        if ($result->failed()) throw new PrestashopConnectorException($result);
+        $cart = $result->toArray()['data']['cart'] ?? null;
+        if (!is_array($cart) || (int) ($cart['id_customer'] ?? 0) !== $customerId || (int) ($cart['id'] ?? 0) !== $cartId) {
+            throw new \RuntimeException('Invalid claimed cart.');
+        }
+        return CartEntity::create($cart, $this);
+    }
+
     public function getCartListFromUserId(?string $customerId = null, ?string $guestId = null): ?CartEntity
     {
         $queryString = http_build_query([

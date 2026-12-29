@@ -22,7 +22,84 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             return $this->handleDeleteRequest();
         }
 
+        $payload = $this->getJsonPayload();
+        if ($method === 'POST' && ($payload['action'] ?? null) === 'claim_guest_cart') {
+            return ['cart' => MlabFactoryApiHelper::serializeCart($this->claimGuestCart($payload))];
+        }
+
         return $this->handleWriteRequest();
+    }
+
+    protected function claimGuestCart(array $payload): Cart
+    {
+        $cartId = (int) ($payload['id_cart'] ?? 0);
+        $customerId = (int) ($payload['id_customer'] ?? 0);
+        if ($cartId <= 0 || $customerId <= 0) {
+            throw new MlabFactoryApiException('Invalid cart association.', 422);
+        }
+        $customer = MlabFactoryApiHelper::ensureCustomerExists($customerId);
+        $db = Db::getInstance();
+        if (!$db->execute('START TRANSACTION')) {
+            throw new MlabFactoryApiException('Unable to lock the cart.', 503);
+        }
+        try {
+            $locked = $db->executeS('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart=' . $cartId . ' FOR UPDATE', true, false);
+            if (!$locked) throw new MlabFactoryApiException('Cart unavailable.', 404);
+            $cart = MlabNecklacePreview::ownedCart(
+                ['id' => $cartId, 'previewAccessKey' => $payload['previewAccessKey'] ?? null],
+                $customerId,
+                (int) $this->context->shop->id
+            );
+            if ((int) $cart->id_customer === 0) {
+                if ((int) $cart->id_guest <= 0 || $cart->orderExists()) {
+                    throw new MlabFactoryApiException('Guest cart unavailable.', 409);
+                }
+                MlabFactoryCoupon::setContext($cart, $this->context);
+                $this->resetGuestCheckout($db, $cart);
+                $cart->id_customer = $customerId;
+                $cart->id_guest = 0;
+                $cart->secure_key = (string) $customer->secure_key;
+                $cart->id_address_delivery = 0;
+                $cart->id_address_invoice = 0;
+                $cart->setDeliveryOption(null);
+                if (!$cart->update() || !$db->delete('webserviceapi_necklace_guest_owner', 'id_cart=' . $cartId)) {
+                    throw new MlabFactoryApiException('Unable to associate the cart.', 503);
+                }
+            }
+            if (!$db->execute('COMMIT')) throw new MlabFactoryApiException('Unable to commit cart association.', 503);
+        } catch (Throwable $error) {
+            $db->execute('ROLLBACK');
+            Product::flushPriceCache();
+            throw $error;
+        }
+        MlabFactoryCoupon::setContext($cart, $this->context);
+        $cart->getProducts(true);
+        return $cart;
+    }
+
+    private function resetGuestCheckout(Db $db, Cart $cart)
+    {
+        $rules = $db->executeS('SELECT id_cart_rule FROM `' . _DB_PREFIX_ . 'cart_cart_rule` WHERE id_cart=' . (int) $cart->id, true, false);
+        if (!is_array($rules)) throw new MlabFactoryApiException('Unable to reset cart rules.', 503);
+        foreach ($rules as $rule) {
+            if (!$cart->removeCartRule((int) $rule['id_cart_rule'])) {
+                throw new MlabFactoryApiException('Unable to reset cart rules.', 503);
+            }
+        }
+        $protectionId = (int) MlabFactoryApiHelper::getPurchaseProtectionConfig(
+            'purchase_protection_product_id', 'PURCHASE_PROTECTION_PRODUCT_ID'
+        );
+        if ($protectionId > 0) {
+            foreach ($cart->getProducts(true) as $line) {
+                if ((int) $line['id_product'] === $protectionId && !$cart->deleteProduct($protectionId)) {
+                    throw new MlabFactoryApiException('Unable to reset purchase protection.', 503);
+                }
+            }
+            if (!SpecificPrice::deleteByIdCart((int) $cart->id, $protectionId, 0)) {
+                throw new MlabFactoryApiException('Unable to reset purchase protection price.', 503);
+            }
+            SpecificPrice::flushCache();
+        }
     }
 
     protected function handleWriteRequest()
@@ -100,6 +177,9 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             // Il check sul guest va fatto SOLO se l'utente ha fornito esplicitamente id_guest
             // (altrimenti verifichiamo contro il guest già presente sul carrello)
             if ($idCustomer <= 0) {
+                if ((int) $cart->id_customer > 0 || $idGuestProvided <= 0) {
+                    throw new MlabFactoryApiException('Cart owner is required.', 403);
+                }
                 $expectedGuest = $idGuestProvided > 0 ? $idGuestProvided : (int) $cart->id_guest;
                 if ($expectedGuest > 0 && (int) $cart->id_guest !== $expectedGuest) {
                     throw new MlabFactoryApiException(
@@ -521,10 +601,18 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             throw new MlabFactoryApiException('Provide only one owner identifier: id_customer or id_guest.', 422);
         }
 
+        $openAccountCart = (bool) Tools::getValue('open_account_cart');
+        if ($openAccountCart && ($idCustomer <= 0 || $idGuest > 0)) {
+            throw new MlabFactoryApiException('Customer is required.', 422);
+        }
         $cart = $idCart > 0
             ? $this->getCartById($idCart, $idCustomer, $idGuest)
             : $this->getLatestOpenCart($idCustomer, $idGuest);
 
+        if ($openAccountCart && ((int) $cart->id_shop !== (int) $this->context->shop->id || $cart->orderExists())) {
+            throw new MlabFactoryApiException('Open cart not found.', 404);
+        }
+        if ($openAccountCart) MlabFactoryCoupon::setContext($cart, $this->context);
         return array(
             'message' => 'Cart retrieved successfully.',
             'cart' => MlabFactoryApiHelper::serializeCart($cart),
@@ -541,15 +629,15 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
         if ($idCustomer > 0 && (int) $cart->id_customer !== (int) $idCustomer) {
             throw new MlabFactoryApiException(
                 'Cart does not belong to the customer.',
-                422,
+                404,
                 array('id_cart' => (int) $idCart)
             );
         }
 
-        if ($idGuest > 0 && (int) $cart->id_guest !== (int) $idGuest) {
+        if ($idGuest > 0 && ((int) $cart->id_customer > 0 || (int) $cart->id_guest !== (int) $idGuest)) {
             throw new MlabFactoryApiException(
                 'Cart does not belong to the guest.',
-                422,
+                404,
                 array('id_cart' => (int) $idCart)
             );
         }
@@ -561,7 +649,7 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
     {
         $where = $idCustomer > 0
             ? 'c.`id_customer` = ' . (int) $idCustomer
-            : 'c.`id_guest` = ' . (int) $idGuest;
+            : 'c.`id_customer` = 0 AND c.`id_guest` = ' . (int) $idGuest;
 
         $shopFilter = '';
         if (isset($this->context->shop) && Validate::isLoadedObject($this->context->shop)) {
