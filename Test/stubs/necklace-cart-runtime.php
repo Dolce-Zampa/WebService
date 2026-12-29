@@ -42,9 +42,12 @@ class Db {
         if ($sql === 'ROLLBACK') return !$this->pdo->inTransaction() || $this->pdo->rollBack();
         return $this->pdo->exec($sql) !== false;
     }
-    public function executeS($sql) { return $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC); }
+    public function executeS($sql) { return $this->pdo->query(str_replace(' FOR UPDATE', '', $sql))->fetchAll(PDO::FETCH_ASSOC); }
     public function getRow($sql) { return $this->pdo->query($sql)->fetch(PDO::FETCH_ASSOC); }
-    public function getValue($sql) { return $this->pdo->query(str_replace(' FOR UPDATE', '', $sql))->fetchColumn(); }
+    public function getValue($sql) {
+        if (str_ends_with($sql, ' FOR UPDATE')) throw new LogicException('PrestaShop appends LIMIT 1 to getValue() queries.');
+        return $this->pdo->query($sql)->fetchColumn();
+    }
     public function insert($table, $values, $nulls = false, $cache = true, $type = null) {
         if ($table === $this->failTable) return false;
         $sql = ($type === self::REPLACE ? 'INSERT OR REPLACE' : ($type === self::INSERT_IGNORE ? 'INSERT OR IGNORE' : 'INSERT'))

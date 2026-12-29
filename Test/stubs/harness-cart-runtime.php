@@ -38,7 +38,10 @@ class Db {
     private function sql($sql) { return str_replace(['START TRANSACTION',' FOR UPDATE','INSERT IGNORE'], ['BEGIN TRANSACTION','','INSERT OR IGNORE'], $sql); }
     public function execute($sql) { return $this->pdo->exec($this->sql($sql)) !== false; }
     public function getRow($sql) { return $this->pdo->query($this->sql($sql))->fetch(PDO::FETCH_ASSOC); }
-    public function getValue($sql) { return $this->pdo->query($this->sql($sql))->fetchColumn(); }
+    public function getValue($sql) {
+        if (str_ends_with($sql, ' FOR UPDATE')) throw new LogicException('PrestaShop appends LIMIT 1 to getValue() queries.');
+        return $this->pdo->query($this->sql($sql))->fetchColumn();
+    }
     public function executeS($sql) { return $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_ASSOC); }
     public function insert($table, array $data) {
         $data = array_map(fn ($value) => is_string($value) ? str_replace("''", "'", $value) : $value, $data);

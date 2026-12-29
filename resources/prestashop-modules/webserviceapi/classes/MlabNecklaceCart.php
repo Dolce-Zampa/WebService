@@ -90,7 +90,8 @@ final class MlabNecklaceCart
         if (!$transactionAlreadyOpen && !$db->execute('START TRANSACTION')) self::failed();
         try {
             if (!$transactionAlreadyOpen) {
-                $db->getValue('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart = ' . (int) $cart->id . ' FOR UPDATE');
+                // PrestaShop's getValue() appends LIMIT 1 after the locking clause.
+                $db->executeS('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart = ' . (int) $cart->id . ' FOR UPDATE', true, false);
             }
             if (Order::getIdByCartId((int) $cart->id)) self::changed();
             $productId = (int) $line['id_product']; $combinationId = (int) ($line['id_product_attribute'] ?? 0);

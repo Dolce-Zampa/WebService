@@ -37,7 +37,8 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
         if (!$db->execute('START TRANSACTION')) MlabFactoryHarnessCart::changed();
         try {
             if (!empty($payload['id_cart'])) {
-                $db->getValue('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart=' . (int) $payload['id_cart'] . ' FOR UPDATE');
+                // PrestaShop's getValue() appends LIMIT 1 after the locking clause.
+                $db->executeS('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart=' . (int) $payload['id_cart'] . ' FOR UPDATE', true, false);
                 if (Order::getIdByCartId((int) $payload['id_cart'])) MlabFactoryHarnessCart::changed();
             }
             $result = $this->handleWritePreparedRequest();
