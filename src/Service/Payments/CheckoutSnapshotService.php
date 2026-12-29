@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PS\Webservice\Service\Payments;
 
 use Illuminate\Database\Capsule\Manager;
+use PS\Webservice\Domain\Object\HarnessCartLine;
 use PS\Webservice\Domain\Object\OrderSession;
 use PS\Webservice\Service\PurchaseProtection\ProtectionQuote;
 
@@ -351,8 +352,14 @@ final class CheckoutSnapshotService
             $productId = $this->positiveInteger($product['id_product'] ?? null, 'product ID');
             $quantity = $this->positiveInteger($product['quantity'] ?? null, 'product quantity');
             $unitAmount = $this->minorAmount($product['price_wt'] ?? null, 'product price');
-            $totalAmount = is_array($product['necklace'] ?? null)
-                ? $this->minorAmount($product['total_wt'] ?? null, 'necklace line total') : $unitAmount * $quantity;
+            $harness = HarnessCartLine::applies($product) ? HarnessCartLine::checkoutData($product) : null;
+            $necklace = $product['necklace'] ?? null;
+            if ($harness !== null && is_array($necklace)) {
+                throw new \InvalidArgumentException('Conflicting cart product configurations.');
+            }
+            $totalAmount = is_array($necklace)
+                ? $this->minorAmount($product['total_wt'] ?? null, 'necklace line total')
+                : ($harness['totalCents'] ?? $unitAmount * $quantity);
             $sellerId = $this->optionalPositiveInteger($product['id_manufacturer'] ?? null);
             if ($protection !== null && $productId === $protection['product_id']) {
                 if (++$protectionLines !== 1 || $quantity !== 1 || $unitAmount < $protection['price_cents']
@@ -381,8 +388,7 @@ final class CheckoutSnapshotService
                 'name' => (string) ($product['name'] ?? ''),
                 'reference' => (string) ($product['reference'] ?? ''),
             ];
-            if (is_array($product['necklace'] ?? null)) {
-                $necklace = $product['necklace'];
+            if (is_array($necklace)) {
                 $hash = $necklace['configurationHash'] ?? null;
                 if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)) {
                     throw new \InvalidArgumentException('Invalid necklace snapshot.');
@@ -390,6 +396,8 @@ final class CheckoutSnapshotService
                 unset($necklace['preview']['url']);
                 $line['necklace'] = $necklace;
                 $line['necklace_hash'] = $hash;
+            } elseif ($harness !== null) {
+                $line['harness'] = $harness['configuration'];
             }
             $lines[] = $line;
             $productsCents += $totalAmount;
@@ -498,7 +506,9 @@ final class CheckoutSnapshotService
                 'quantity' => $line['quantity'],
                 'unit_amount_tax_incl_cents' => $line['unit_amount_tax_incl_cents'],
                 'total_amount_tax_incl_cents' => $line['total_amount_tax_incl_cents'],
-            ] + (isset($line['necklace_hash']) ? ['necklace_hash' => $line['necklace_hash']] : []), $payload['lines']),
+                ...(isset($line['necklace_hash']) ? ['necklace_hash' => $line['necklace_hash']] : []),
+                ...(isset($line['harness']) ? ['harness_configuration_hash' => $line['harness']['configurationHash']] : []),
+            ], $payload['lines']),
         ];
         if (isset($payload['gift_card'])) {
             $verification['gift_card'] = $payload['gift_card'];

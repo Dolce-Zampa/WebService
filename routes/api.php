@@ -44,6 +44,7 @@ $app->group('/api', function () use ($app) {
     $app->post('/api/product/{id_product}/necklace/preview-context', PS\Webservice\Http\Controller\NecklacePreviewController::class . ':context')->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
     $app->post('/api/product/{id_product}/necklace/preview', PS\Webservice\Http\Controller\NecklacePreviewController::class . ':generate')->add(new \PS\Webservice\Http\Middleware\NoStoreMiddleware());
     $app->post('/api/product/configurator/{id_product}', PS\Webservice\Http\Controller\ProductController::class . ':buildConfigurator');
+    $app->post('/api/products/{id_product}/harness-quote', PS\Webservice\Http\Controller\ProductController::class . ':harnessQuote');
     
     /** brands list */
     $app->get('/api/manufacturers', PS\Webservice\Http\Controller\BrandController::class . ':brandList')->addMiddleware(new \PS\Webservice\Http\Middleware\CachingMiddleware('manufacturers'));

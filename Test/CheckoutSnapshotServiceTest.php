@@ -43,6 +43,76 @@ final class CheckoutSnapshotServiceTest extends TestCase
         self::assertStringNotContainsString('Fido', $session->toJson());
     }
 
+    public function test_keeps_the_native_harness_total_and_binds_the_configured_row(): void
+    {
+        $db = $this->database();
+        $order = $this->createMock(Order::class);
+        $session = OrderSession::create([
+            'cart_id' => 42, 'id_guest' => 8, 'id_carrier' => 3,
+            'customer' => CustomerEntity::create(['email' => 'buyer@example.test', 'firstname' => 'Buyer', 'lastname' => 'Test'], $order),
+        ], $order);
+        $hash = str_repeat('b', 64);
+        $harness = [
+            'productId' => 42, 'currency' => 'EUR', 'amountEurCents' => 7400,
+            'configurationHash' => $hash, 'notes' => 'Pettorina su misura — Dorso: 15 cm',
+        ];
+        $line = [
+            'id_product' => 42, 'id_customization' => 19, 'name' => 'Pettorina', 'id_manufacturer' => 3,
+            'price_tax_excl' => 74, 'price_wt' => 81.7701, 'total_wt' => 245.32, 'quantity' => 3,
+            'requires_harness_quote' => true, 'harness' => $harness,
+        ];
+        $session->addCartLineItem($line);
+        $snapshot = (new CheckoutSnapshotService($db))->create($session, [
+            'currency_iso' => 'EUR', 'products' => [$line], 'totals' => ['shipping_tax_incl' => 0],
+        ]);
+        self::assertSame(24532, $snapshot['payload']['totals']['products_cents']);
+        self::assertSame($harness, $snapshot['payload']['lines'][0]['harness']);
+        $verification = json_decode($db->table('stripe_checkout_snapshots')->where('id', $snapshot['id'])->value('verification_payload'), true);
+        self::assertSame(19, $verification['lines'][0]['customization_id']);
+        self::assertSame($hash, $verification['lines'][0]['harness_configuration_hash']);
+        self::assertArrayNotHasKey('harness', $verification['lines'][0]);
+    }
+
+    public function test_mixed_configurators_keep_native_totals_and_independent_snapshot_hashes(): void
+    {
+        $db = $this->database();
+        $order = $this->createMock(Order::class);
+        $session = OrderSession::create([
+            'cart_id' => 42, 'id_customer' => 9, 'id_carrier' => 3,
+            'customer' => CustomerEntity::create(['email' => 'buyer@example.test', 'firstname' => 'Buyer', 'lastname' => 'Test'], $order),
+        ], $order);
+        $necklaceHash = str_repeat('a', 64);
+        $harnessHash = str_repeat('b', 64);
+        $products = [
+            [
+                'id_product' => 10, 'id_customization' => 12, 'id_manufacturer' => 7,
+                'name' => 'Collana', 'price_wt' => 24.333333, 'total_wt' => 73, 'quantity' => 3,
+                'necklace' => ['configurationHash' => $necklaceHash],
+            ],
+            [
+                'id_product' => 42, 'id_customization' => 19, 'id_manufacturer' => 7,
+                'name' => 'Pettorina', 'price_tax_excl' => 74, 'price_wt' => 81.7701, 'total_wt' => 245.32, 'quantity' => 3,
+                'requires_harness_quote' => true,
+                'harness' => ['productId' => 42, 'currency' => 'EUR', 'amountEurCents' => 7400, 'configurationHash' => $harnessHash],
+            ],
+        ];
+        foreach ($products as $product) {
+            $session->addCartLineItem($product);
+        }
+
+        $snapshot = (new CheckoutSnapshotService($db))->create($session, [
+            'currency_iso' => 'EUR', 'products' => $products, 'totals' => ['shipping_tax_incl' => 0],
+        ]);
+        self::assertSame(31832, (int) round($session->total() * 100));
+        self::assertSame(31832, $snapshot['payload']['totals']['products_cents']);
+        $verification = json_decode($db->table('stripe_checkout_snapshots')->where('id', $snapshot['id'])->value('verification_payload'), true);
+        $lines = array_column($verification['lines'], null, 'product_id');
+        self::assertSame($necklaceHash, $lines[10]['necklace_hash']);
+        self::assertSame($harnessHash, $lines[42]['harness_configuration_hash']);
+        self::assertArrayNotHasKey('harness_configuration_hash', $lines[10]);
+        self::assertArrayNotHasKey('necklace_hash', $lines[42]);
+    }
+
     public function test_protection_is_saved_for_manual_purchase_and_excluded_from_seller_totals(): void
     {
         $db = $this->database();

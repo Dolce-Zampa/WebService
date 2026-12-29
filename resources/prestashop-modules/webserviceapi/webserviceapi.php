@@ -6,6 +6,7 @@ if (!defined('_PS_VERSION_')) {
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 require_once __DIR__ . '/classes/MlabMarketplaceShipping.php';
 require_once __DIR__ . '/classes/MlabFactoryConfigurator.php';
+require_once __DIR__ . '/classes/MlabFactoryHarnessCart.php';
 
 class webserviceapi extends PaymentModule
 {
@@ -23,7 +24,7 @@ class webserviceapi extends PaymentModule
     {
         $this->name = 'webserviceapi';
         $this->tab = 'administration';
-        $this->version = '1.1.9';
+        $this->version = '1.1.10';
         $this->author = 'MlabFactory - Marco De Felice';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -38,9 +39,7 @@ class webserviceapi extends PaymentModule
     public function install()
     {
         return parent::install()
-            && $this->installConfigurator()
-            && $this->installNecklacePricing()
-            && $this->installNecklaceCart()
+            && $this->installProductConfigurators()
             && $this->registerHook('moduleRoutes')
             && $this->registerHook('paymentOptions')
             && $this->registerHook('paymentReturn')
@@ -55,16 +54,19 @@ class webserviceapi extends PaymentModule
             && $this->registerHook('actionEmailSendBefore');
     }
 
+    /** Shared, idempotent entry point for clean installs and either 1.1.9 release. */
+    public function installProductConfigurators()
+    {
+        return $this->installConfigurator()
+            && $this->installNecklacePricing()
+            && $this->installNecklaceCart()
+            && $this->installHarnessCart();
+    }
+
     public function installNecklacePricing()
     {
         require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
         return MlabNecklacePriceImpact::install() && $this->registerHook('actionProductPriceCalculation');
-    }
-
-    public function hookActionProductPriceCalculation($params)
-    {
-        require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
-        MlabNecklacePriceImpact::apply($params);
     }
 
     public function installNecklaceCart()
@@ -74,10 +76,32 @@ class webserviceapi extends PaymentModule
         return MlabNecklaceCart::install() && MlabNecklacePreview::install() && $this->registerHook('actionValidateOrder');
     }
 
+    public function installHarnessCart()
+    {
+        if (!MlabFactoryHarnessCart::install()
+            || !$this->registerHook(['actionProductPriceCalculation', 'actionValidateOrder'])) return false;
+        $active = Db::getInstance()->executeS('SELECT json FROM `' . _DB_PREFIX_ . 'webserviceapi_configurator` WHERE active=1');
+        if ($active === false) return false;
+        foreach ($active as $row) {
+            if (MlabFactoryConfigurator::typeFromJson($row['json']) === MlabFactoryConfigurator::TYPE_MADE_TO_MEASURE_HARNESS
+                && (!Configuration::updateGlobalValue('PS_CUSTOMIZATION_FEATURE_ACTIVE', 1)
+                    || !(bool) Configuration::get('PS_CUSTOMIZATION_FEATURE_ACTIVE'))) return false;
+        }
+        return Configuration::updateValue(MlabFactoryHarnessCart::SCHEMA_READY, 1);
+    }
+
+    public function hookActionProductPriceCalculation($params)
+    {
+        require_once __DIR__ . '/classes/MlabNecklacePriceImpact.php';
+        MlabNecklacePriceImpact::apply($params);
+        MlabFactoryHarnessCart::applyPrice($params);
+    }
+
     public function hookActionValidateOrder($params)
     {
         require_once __DIR__ . '/classes/MlabNecklaceCart.php';
         MlabNecklaceCart::captureOrder($params['order'], $params['cart']);
+        MlabFactoryHarnessCart::copyOrder($params['order']);
     }
 
     public function installMarketplaceShipping()
@@ -141,10 +165,10 @@ class webserviceapi extends PaymentModule
             ));
     }
 
-    public function getProductConfigurator($productId)
+    public function getProductConfigurator($productId, $shopId = null)
     {
         $row = Db::getInstance()->getRow('SELECT `active`, `json` FROM `' . _DB_PREFIX_ . 'webserviceapi_configurator`
-            WHERE id_product = ' . (int) $productId . ' AND id_shop = ' . (int) $this->context->shop->id);
+            WHERE id_product = ' . (int) $productId . ' AND id_shop = ' . (int) ($shopId ?? $this->context->shop->id));
         $json = $row ? MlabFactoryConfigurator::normalizeJson((string) $row['json']) : '';
         return array('configurator_active' => $row ? (bool) $row['active'] : false,
             'configurator_json' => $json);
@@ -169,7 +193,8 @@ class webserviceapi extends PaymentModule
             throw new InvalidArgumentException('A saved product and a shop context are required.');
         }
         $json = MlabFactoryConfigurator::normalizeJson($json);
-        if ($active && MlabFactoryConfigurator::typeFromJson($json) === MlabFactoryConfigurator::TYPE_NECKLACE) {
+        $type = MlabFactoryConfigurator::typeFromJson($json);
+        if ($active && $type === MlabFactoryConfigurator::TYPE_NECKLACE) {
             if (version_compare(_PS_VERSION_, '9.0.0', '<')) {
                 throw new InvalidArgumentException('Necklace pricing requires PrestaShop 9 or later.');
             }
@@ -177,6 +202,18 @@ class webserviceapi extends PaymentModule
                 throw new InvalidArgumentException('Select a single shop before enabling the necklace configurator.');
             }
             MlabNecklaceConfigurator::assertCombinations(json_decode($json), $productId, $this->context->shop->id);
+        }
+        if ($active && $type === MlabFactoryConfigurator::TYPE_MADE_TO_MEASURE_HARNESS) {
+            if (version_compare(_PS_VERSION_, '9.0.0', '<')) {
+                throw new InvalidArgumentException('Harness pricing requires PrestaShop 9 or later.');
+            }
+            if (Shop::getContext() !== Shop::CONTEXT_SHOP) {
+                throw new InvalidArgumentException('Select a single shop before enabling the harness configurator.');
+            }
+            if (!Configuration::updateGlobalValue('PS_CUSTOMIZATION_FEATURE_ACTIVE', 1)
+                || !(bool) Configuration::get('PS_CUSTOMIZATION_FEATURE_ACTIVE')) {
+                throw new PrestaShopException('Unable to enable native product customization.');
+            }
         }
         if (!Db::getInstance()->execute('INSERT INTO `' . _DB_PREFIX_ . 'webserviceapi_configurator`
             (`id_product`, `id_shop`, `active`, `json`) VALUES (' . (int) $productId . ', '
@@ -688,6 +725,12 @@ class webserviceapi extends PaymentModule
                 'rule' => 'api/carts',
                 'keywords' => array(),
                 'controller' => 'cart',
+                'params' => $params,
+            ),
+            'module-webserviceapi-harnessquote' => array(
+                'rule' => 'api/harness_quote',
+                'keywords' => array(),
+                'controller' => 'harnessquote',
                 'params' => $params,
             ),
             'module-webserviceapi-order' => array(

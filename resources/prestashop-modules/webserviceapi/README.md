@@ -1,5 +1,15 @@
 # MlabFactory API module
 
+## Pettorina ad H su misura (1.1.10)
+
+Il controller autenticato `harnessquote` valida colore, quattro misure in cm
+e tariffa per il prodotto e il negozio. Impostare `pricing.biothaneWidthMm` a
+16 o 25 sul prodotto. Il carrello verifica il preventivo prima di salvare il
+prezzo e le note sulla singola personalizzazione.
+
+Per la vendita servono PrestaShop 9 e il modulo 1.1.10 aggiornato insieme
+all’API. Il contratto e il collaudo atteso sono in `docs/harness-quotes.md`.
+
 Modulo PrestaShop realizzato da **MlabFactory / Marco De Felice** per esporre API JSON dedicate a:
 
 - registrazione cliente
@@ -455,9 +465,9 @@ configurazioni.
 Per la pettorina, `colors` usa lo stesso array di colori esadecimali del
 configuratore attuale. Il JSON include inoltre `guideImageUrl`, `unit`, i limiti
 `min`, `max` e `step` per ciascuna misura `neck`, `torso`, `chest` e `length`,
-e un oggetto `pricing` definito secondo la specifica commerciale e il contratto
-API. Questi sono campi da configurare per prodotto, non valori predefiniti del
-modulo. Un configuratore pettorina attivo viene rifiutato se mancano colori,
+e un oggetto `pricing` con `biothaneWidthMm` uguale a 16 o 25. `length`
+rappresenta la misura del dorso. Questi campi si configurano per prodotto.
+Un configuratore pettorina attivo viene rifiutato se mancano colori,
 immagine, unità, limiti validi o impostazioni tariffarie; una configurazione
 disattivata può essere salvata come bozza incompleta.
 

@@ -59,6 +59,27 @@ class Product extends PrestashopService implements PrestashopServiceInterface
         return $data;
     }
 
+    /** Quote against the current per-shop module data, without product cache. */
+    public function quoteHarness(int $productId, array $selection): array
+    {
+        $this->httpService->setModuleController('harnessquote', ['id_product' => $productId]);
+        $result = $this->httpService->invoke('POST', $selection, [404, 409, 422, 503]);
+        $body = $result->toArray();
+        $error = HarnessQuoteException::fromModule($body, $result->getHttpCode());
+        if ($error !== null) {
+            throw $error;
+        }
+        $quote = $body['data']['quote'] ?? null;
+        if ($result->getHttpCode() !== 200 || ($body['success'] ?? false) !== true || !is_array($quote)
+            || ($quote['productId'] ?? null) !== $productId
+            || !is_string($quote['token'] ?? null) || !preg_match('/\A[0-9]{1,12}\.[a-f0-9]{64}\z/', $quote['token'])
+            || !in_array($quote['biothaneWidthMm'] ?? null, [16, 25], true)) {
+            throw new HarnessQuoteException('harness_pricing_unavailable');
+        }
+
+        return $quote;
+    }
+
     /** The global revision is changed only by a full clear; each tag has its own revision. */
     public static function revisionFor(array $tags): string
     {

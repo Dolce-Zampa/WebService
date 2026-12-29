@@ -2,6 +2,7 @@
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
 require_once dirname(__FILE__) . '/../../classes/MlabMarketplaceShipping.php';
 require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
+require_once dirname(__FILE__) . '/../../classes/MlabFactoryHarnessCart.php';
 
 class webserviceapicouponModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -108,6 +109,7 @@ class webserviceapicouponModuleFrontController extends MlabFactoryApiBaseModuleF
             }
             MlabFactoryCoupon::setContext($cart, $this->context);
             MlabNecklaceCart::validateCart($cart, true);
+            MlabFactoryHarnessCart::validateCart($this->module, $cart);
             foreach ($cart->getCartRules(CartRule::FILTER_ACTION_ALL, false) as $existing) {
                 $error = MlabFactoryCoupon::error(new CartRule((int) $existing['id_cart_rule']), $cart, $this->context);
                 if ($error !== null) {

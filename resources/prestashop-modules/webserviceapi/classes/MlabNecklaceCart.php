@@ -2,6 +2,7 @@
 require_once __DIR__ . '/MlabNecklaceQuote.php';
 require_once __DIR__ . '/MlabNecklacePriceImpact.php';
 require_once __DIR__ . '/MlabFactoryCartNotes.php';
+require_once __DIR__ . '/MlabFactoryHarnessCart.php';
 
 /** Server-owned selection and preview references, scoped to native customization rows. */
 final class MlabNecklaceCart
@@ -82,13 +83,15 @@ final class MlabNecklaceCart
         return is_string($json) && MlabFactoryConfigurator::typeFromJson($json) === 'necklace';
     }
 
-    /** Mutations are serialized on the cart. Roll back customization, metadata and impact together. */
-    public static function mutate(Cart $cart, array $line)
+    /** The caller already holds the cart lock when sharing its write transaction. */
+    public static function mutate(Cart $cart, array $line, $transactionAlreadyOpen = false)
     {
         $db = Db::getInstance();
-        if (!$db->execute('START TRANSACTION')) self::failed();
+        if (!$transactionAlreadyOpen && !$db->execute('START TRANSACTION')) self::failed();
         try {
-            $db->getValue('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart = ' . (int) $cart->id . ' FOR UPDATE');
+            if (!$transactionAlreadyOpen) {
+                $db->getValue('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart = ' . (int) $cart->id . ' FOR UPDATE');
+            }
             if (Order::getIdByCartId((int) $cart->id)) self::changed();
             $productId = (int) $line['id_product']; $combinationId = (int) ($line['id_product_attribute'] ?? 0);
             $id = (int) ($line['id_customization'] ?? 0);
@@ -109,7 +112,7 @@ final class MlabNecklaceCart
                     if (!$cart->deleteProduct($productId, $combinationId, $id)) self::failed();
                     if (!$db->delete('webserviceapi_necklace_cart', 'id_customization = ' . $id . ' AND id_cart = ' . (int) $cart->id)
                         || !$db->delete('webserviceapi_necklace_price', 'id_customization = ' . $id . ' AND id_cart = ' . (int) $cart->id)) self::failed();
-                    if (!$db->execute('COMMIT')) self::failed();
+                    if (!$transactionAlreadyOpen && !$db->execute('COMMIT')) self::failed();
                     Product::flushPriceCache(); $cart->getProducts(true); return;
                 }
             }
@@ -138,9 +141,13 @@ final class MlabNecklaceCart
                 'configuration_json' => pSQL($json, true), 'configuration_hash' => $hash], false, true, Db::REPLACE)) self::failed();
             MlabNecklacePriceImpact::save($cart, $productId, $combinationId, $id, array_map('get_object_vars', $config->charms), $selection['charms']);
             if ($cart->updateQty($quantity, $productId, $combinationId, $id, $op, (int) $cart->id_address_delivery, null, true, true) <= 0) self::failed();
-            if (!$db->execute('COMMIT')) self::failed();
+            if (!$transactionAlreadyOpen && !$db->execute('COMMIT')) self::failed();
         } catch (Throwable $error) {
-            $db->execute('ROLLBACK'); Product::flushPriceCache(); throw $error;
+            if (!$transactionAlreadyOpen) {
+                $db->execute('ROLLBACK');
+                Product::flushPriceCache();
+            }
+            throw $error;
         }
         Product::flushPriceCache();
         $cart->getProducts(true);
@@ -152,11 +159,14 @@ final class MlabNecklaceCart
         $rows = self::cartRows($cart);
         foreach ($cart->getProducts() as $line) {
             $id = (int) ($line['id_customization'] ?? 0); $productId = (int) $line['id_product'];
-            $config = self::configuration($productId, $cart->id_shop);
             if (!isset($rows[$id])) {
-                if ($config || self::isNecklaceProduct($productId, $cart->id_shop)) self::changed();
+                if (self::isNecklaceProduct($productId, $cart->id_shop)
+                    && MlabFactoryHarnessCart::stored($cart, $productId, $id) === null) {
+                    self::changed();
+                }
                 continue;
             }
+            $config = self::configuration($productId, $cart->id_shop);
             if (!$config) self::changed();
             $data = self::metadata($rows[$id]);
             $selection = MlabNecklaceQuote::validateSelection($config, $data['selection'] + ['quantity' => (int) $line['cart_quantity']]);

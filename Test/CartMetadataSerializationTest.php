@@ -23,7 +23,8 @@ final class CartMetadataSerializationTest extends TestCase
         $db = \Db::getInstance();
         $db->metadata = [
             ['id_product' => '234', 'id_manufacturer' => '8', 'manufacturer_name' => 'Artigiano',
-                'id_supplier' => '9', 'link_rewrite' => 'collare', 'is_virtual' => '0'],
+                'id_supplier' => '9', 'link_rewrite' => 'collare', 'is_virtual' => '0',
+                'configurator_active' => 1, 'configurator_json' => '{"type":"made_to_measure_harness"}'],
             ['id_product' => '235', 'id_manufacturer' => '0', 'manufacturer_name' => null,
                 'id_supplier' => '0', 'link_rewrite' => null, 'is_virtual' => '1'],
         ];
@@ -48,6 +49,9 @@ final class CartMetadataSerializationTest extends TestCase
         self::assertSame('', $serialized['products'][2]['link_rewrite']);
         self::assertFalse($serialized['is_virtual']);
         self::assertFalse($serialized['products'][0]['is_virtual']);
+        self::assertTrue($serialized['products'][0]['requires_harness_quote']);
+        self::assertTrue($serialized['products'][1]['requires_harness_quote']);
+        self::assertFalse($serialized['products'][2]['requires_harness_quote']);
         self::assertTrue($serialized['products'][2]['is_virtual']);
         self::assertSame(6.1, $serialized['totals']['shipping_tax_incl']);
         $queries = array_values(array_filter($db->queries, fn ($sql) => str_contains($sql, 'manufacturer')));
@@ -55,6 +59,7 @@ final class CartMetadataSerializationTest extends TestCase
         self::assertStringContainsString('IN (234,235)', $queries[0]);
         self::assertStringContainsString('pl.id_lang = 2', $queries[0]);
         self::assertStringContainsString('pl.id_shop = 3', $queries[0]);
+        self::assertStringContainsString('c.id_shop = 3', $queries[0]);
 
         $cart->virtual = true;
         self::assertTrue(\MlabFactoryApiHelper::serializeCart($cart)['is_virtual']);

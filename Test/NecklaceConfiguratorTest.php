@@ -55,7 +55,7 @@ final class NecklaceConfiguratorTest extends TestCase
     public function test_harness_schema_is_still_validated(): void
     {
         $config = (object) ['type' => 'made_to_measure_harness', 'colors' => ['#ffffff'], 'guideImageUrl' => '/guide.png',
-            'unit' => 'cm', 'measurements' => (object) [], 'pricing' => (object) ['base' => 10]];
+            'unit' => 'cm', 'measurements' => (object) [], 'pricing' => (object) ['biothaneWidthMm' => 16]];
         foreach (['neck', 'torso', 'chest', 'length'] as $name) {
             $config->measurements->{$name} = (object) ['min' => 1, 'max' => 20, 'step' => 0.5];
         }

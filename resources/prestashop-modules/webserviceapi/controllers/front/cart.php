@@ -4,9 +4,11 @@ require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontCo
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryCartNotes.php';
 require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
 require_once dirname(__FILE__) . '/../../classes/MlabNecklacePreview.php';
+require_once dirname(__FILE__) . '/../../classes/MlabFactoryHarnessCart.php';
 
 class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
+    protected $harnessWrite = false;
     protected function handleRequest()
     {
         $method = strtoupper((string) $_SERVER['REQUEST_METHOD']);
@@ -24,6 +26,31 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
     }
 
     protected function handleWriteRequest()
+    {
+        $payload = MlabFactoryApiHelper::getCartPayload($this->getJsonPayload());
+        MlabFactoryApiHelper::requireFields($payload, array('products'));
+        if (!is_array($payload['products'])) throw new MlabFactoryApiException('Products must be an array.', 422);
+        $involved = MlabFactoryHarnessCart::preflight($this->module, (int) $this->context->shop->id, $payload);
+        if (!$involved) return $this->handleWritePreparedRequest();
+        $this->harnessWrite = true;
+        $db = Db::getInstance();
+        if (!$db->execute('START TRANSACTION')) MlabFactoryHarnessCart::changed();
+        try {
+            if (!empty($payload['id_cart'])) {
+                $db->getValue('SELECT id_cart FROM `' . _DB_PREFIX_ . 'cart` WHERE id_cart=' . (int) $payload['id_cart'] . ' FOR UPDATE');
+                if (Order::getIdByCartId((int) $payload['id_cart'])) MlabFactoryHarnessCart::changed();
+            }
+            $result = $this->handleWritePreparedRequest();
+            if (!$db->execute('COMMIT')) MlabFactoryHarnessCart::changed();
+            return $result;
+        } catch (Throwable $error) {
+            $db->execute('ROLLBACK');
+            Product::flushPriceCache();
+            throw $error;
+        }
+    }
+
+    protected function handleWritePreparedRequest()
     {
         $payload = MlabFactoryApiHelper::getCartPayload($this->getJsonPayload());
         MlabFactoryApiHelper::requireFields($payload, array('products'));
@@ -131,7 +158,7 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
         $idCurrency = (int) MlabFactoryApiHelper::getValue(
             $payload,
             'id_currency',
-            Configuration::get('PS_CURRENCY_DEFAULT')
+            $this->harnessWrite && (int) $cart->id > 0 ? $cart->id_currency : Configuration::get('PS_CURRENCY_DEFAULT')
         );
 
         $cart->id_customer = $idCustomer;
@@ -177,12 +204,13 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
                     ? (int) $existingProduct['id_address_delivery']
                     : 0;
 
-                $cart->deleteProduct(
+                $deleted = $cart->deleteProduct(
                     (int) $existingProduct['id_product'],
                     (int) $existingProduct['id_product_attribute'],
                     (int) $existingProduct['id_customization'],
                     $existingDeliveryAddress
                 );
+                if ($this->harnessWrite && !$deleted) MlabFactoryHarnessCart::changed();
             }
         }
 
@@ -200,11 +228,12 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             $customizationId = (int) MlabFactoryApiHelper::getValue($productLine, 'id_customization', 0);
             $deliveryAddressId = $cart->id_address_delivery ? (int) $cart->id_address_delivery : 0;
 
-            if (MlabNecklaceCart::applies($cart, $productLine)) {
+            [$necklace, $harness] = $this->resolveConfigurator($cart, $productLine);
+            if ($necklace) {
                 if (!empty($payload['id_cart']) && $idCustomer <= 0 && $idGuestProvided <= 0) {
                     throw new MlabFactoryApiException('Cart owner is required.', 403);
                 }
-                MlabNecklaceCart::mutate($cart, $productLine);
+                MlabNecklaceCart::mutate($cart, $productLine, $this->harnessWrite);
                 continue;
             }
 
@@ -216,6 +245,11 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
                     422,
                     array('op' => $operation)
                 );
+            }
+
+            if ($harness) {
+                MlabFactoryHarnessCart::mutate($this->module, $cart, $productLine);
+                continue;
             }
 
             // --- GESTIONE CUSTOMIZZAZIONI ---
@@ -449,6 +483,27 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             'message' => 'Cart deleted successfully.',
             'id_cart' => $idCart,
         );
+    }
+
+    protected function resolveConfigurator(Cart $cart, array $line): array
+    {
+        $necklace = MlabNecklaceCart::applies($cart, $line);
+        $harness = MlabFactoryHarnessCart::applies($this->module, $cart, $line);
+        if (!$necklace || !$harness) {
+            return [$necklace, $harness];
+        }
+
+        $id = (int) ($line['id_customization'] ?? 0);
+        if ($id > 0 && !array_key_exists('necklace', $line) && !array_key_exists('harness', $line)
+            && (($line['op'] ?? 'up') === 'down' || (int) $line['quantity'] === 0)) {
+            $necklace = isset(MlabNecklaceCart::cartRows($cart)[$id]);
+            $harness = MlabFactoryHarnessCart::stored($cart, (int) $line['id_product'], $id) !== null;
+            if ($necklace !== $harness) {
+                return [$necklace, $harness];
+            }
+        }
+
+        throw new MlabFactoryApiException('Conflicting cart product configurations.', 422);
     }
 
     protected function handleGetRequest()

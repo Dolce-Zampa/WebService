@@ -24,7 +24,7 @@ Limiti a finestre fisse, tramite Redis/cache condivisa: 20 context/10 minuti per
 ## Installazione e operatività
 
 - Impostare `CACHE_DRIVER=redis` con Redis condiviso tra tutte le repliche: cache, lock e limiti devono avere lo stesso stato. Il driver file predefinito è adatto solo allo sviluppo con una singola istanza.
-- Aggiornare il modulo `webserviceapi` a **1.1.9** ed eseguire il relativo upgrade, che aggiunge `webserviceapi_necklace_guest_owner`. Non serve Composer nel modulo: gli include sono espliciti.
+- Aggiornare il modulo `webserviceapi` a **1.1.10** ed eseguire il relativo upgrade, che verifica anche `webserviceapi_necklace_guest_owner`. Non serve Composer nel modulo: gli include sono espliciti.
 - Le nuove immagini sono salvate in `storage/generated-images` e caricate nello stesso storage S3 del configuratore colori, sotto `generated-images/necklace_...png`. L’URL è accessibile come per le altre immagini generate. Non occorre configurare un bucket separato per le nuove anteprime.
 - Per leggere eventuali anteprime precedenti nel bucket privato, mantenere la precedente configurazione `NECKLACE_PREVIEW_PRIVATE_BUCKET` e le relative autorizzazioni S3.
 - In sviluppo soltanto, `NECKLACE_PREVIEW_ALLOW_PRIVATE_SOURCE_HOSTS` può contenere hostname esatti separati da virgola per scaricare immagini del PrestaShop locale. Lasciarlo vuoto in produzione.

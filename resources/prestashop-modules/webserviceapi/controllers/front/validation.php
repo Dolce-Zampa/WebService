@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../classes/MlabNecklaceCart.php';
+require_once __DIR__ . '/../../classes/MlabFactoryHarnessCart.php';
 
 class webserviceapivalidationModuleFrontController extends ModuleFrontController
 {
@@ -15,6 +16,17 @@ class webserviceapivalidationModuleFrontController extends ModuleFrontController
         if (!Validate::isLoadedObject($cart) || !(int) $cart->id || !count($cart->getProducts())) {
             Tools::redirect('index.php?controller=order&step=1');
         }
+        try {
+            // Both configurators require the immutable API checkout snapshot.
+            if (MlabFactoryHarnessCart::validateCart($this->module, $cart)
+                || MlabNecklaceCart::validateCart($cart, false)) {
+                throw new MlabFactoryApiException('Use the verified API checkout for configured products.', 409);
+            }
+        } catch (MlabFactoryApiException $error) {
+            $this->errors[] = $this->module->l('Per acquistare una collana o una pettorina su misura usa il checkout verificato del sito.');
+            $this->redirectWithNotifications('index.php?controller=order&step=1');
+            return;
+        }
 
         $customer = new Customer((int) $cart->id_customer);
         if (!Validate::isLoadedObject($customer)) {
@@ -28,9 +40,6 @@ class webserviceapivalidationModuleFrontController extends ModuleFrontController
                 Tools::redirect('index.php?controller=order&step=1');
             }
 
-            if (MlabNecklaceCart::validateCart($cart, false)) {
-                throw new MlabFactoryApiException('Use the verified API checkout for necklaces.', 409);
-            }
             $amountPaid = (float) $cart->getOrderTotal(true, Cart::BOTH);
             $this->addCustomCartRule($cart, $amountPaid);
 

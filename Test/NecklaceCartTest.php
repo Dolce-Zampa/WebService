@@ -69,6 +69,22 @@ final class NecklaceCartTest extends TestCase
             self::assertSame(0, (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM ps_' . $table));
         }
     }
+    public function test_necklace_changes_roll_back_with_the_callers_cart_transaction(): void
+    {
+        $db = Db::getInstance();
+        $cart = new Cart();
+        $selection = $this->selection();
+        self::assertTrue($db->execute('START TRANSACTION'));
+        MlabNecklaceCart::mutate($cart, [
+            'id_product' => 10, 'id_product_attribute' => $selection['combinationId'],
+            'quantity' => 1, 'necklace' => $selection,
+        ], true);
+        self::assertCount(1, MlabNecklaceCart::cartRows($cart));
+        self::assertTrue($db->execute('ROLLBACK'));
+        self::assertCount(0, MlabNecklaceCart::cartRows($cart));
+        self::assertSame(0, (int) $db->getValue('SELECT COUNT(*) FROM ps_webserviceapi_necklace_price'));
+    }
+
     public function test_refresh_reprices_current_promotions_but_confirmation_does_not_mutate(): void {
         $cart = new Cart(); $this->add($cart, $this->selection('Fido', ['paw', 'paw']));
         $config = json_decode(file_get_contents(__DIR__ . '/../docs/examples/necklace-configurator.json'), true);

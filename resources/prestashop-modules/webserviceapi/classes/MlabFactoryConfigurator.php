@@ -186,8 +186,8 @@ class MlabFactoryConfigurator
     {
         if (!isset($configuration->unit)
             || !is_string($configuration->unit)
-            || trim($configuration->unit) === '') {
-            throw new InvalidArgumentException('An active harness configurator needs a measurement unit.');
+            || strtolower(trim($configuration->unit)) !== 'cm') {
+            throw new InvalidArgumentException('Harness measurements must be configured in cm.');
         }
 
         if (!isset($configuration->measurements) || !is_object($configuration->measurements)) {
@@ -218,8 +218,8 @@ class MlabFactoryConfigurator
     {
         if (!isset($configuration->pricing)
             || !is_object($configuration->pricing)
-            || count(get_object_vars($configuration->pricing)) === 0) {
-            throw new InvalidArgumentException('An active harness configurator needs pricing settings.');
+            || !in_array($configuration->pricing->biothaneWidthMm ?? null, array(16, 25), true)) {
+            throw new InvalidArgumentException('Harness pricing.biothaneWidthMm must be 16 or 25.');
         }
     }
 }

@@ -1,6 +1,7 @@
 <?php
 require_once dirname(__FILE__) . '/../../classes/MlabFactoryApiBaseModuleFrontController.php';
 require_once dirname(__FILE__) . '/../../classes/MlabNecklaceCart.php';
+require_once dirname(__FILE__) . '/../../classes/MlabFactoryHarnessCart.php';
 
 class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFrontController
 {
@@ -31,6 +32,8 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         if (!count($cart->getProducts())) {
             throw new MlabFactoryApiException('Cart is empty.', 422, array('id_cart' => (int) $cart->id));
         }
+        $hasHarness = MlabFactoryHarnessCart::validateCart($this->module, $cart);
+        if ($hasHarness && empty($payload['checkout_snapshot_id'])) MlabFactoryHarnessCart::changed();
 
         // Determine if this is a guest or registered customer
         $isGuest = (int) $cart->id_customer === 0 && (int) $cart->id_guest > 0;
@@ -143,6 +146,7 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         if ($checkoutSnapshotId !== '') {
             // A paid snapshot is immutable. In particular, the legacy generic
             // fee product must never be used to reconcile a protected cart.
+            MlabFactoryHarnessCart::validateCart($this->module, $cart);
             $this->assertCheckoutSnapshotMatchesCart($cart, $checkoutSnapshotId, $carrierId, $amountPaid);
         } elseif (count($cart->getCartRules(CartRule::FILTER_ACTION_ALL, false))) {
             if (!is_finite($amountPaid) || $amountPaid < 0 || abs($amountPaid - (float) $cart->getOrderTotal(true, Cart::BOTH)) > 0.01) {
@@ -606,7 +610,7 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
             if (!is_array($line)) {
                 throw new MlabFactoryApiException('Checkout snapshot is invalid.', 409);
             }
-            $expectedLines[] = array(
+            $expected = array(
                 'product_id' => (int) ($line['product_id'] ?? 0),
                 'product_attribute_id' => (int) ($line['product_attribute_id'] ?? 0),
                 'customization_id' => (int) ($line['customization_id'] ?? 0),
@@ -615,11 +619,13 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
                 'unit_amount_tax_incl_cents' => (int) ($line['unit_amount_tax_incl_cents'] ?? -1),
                 'total_amount_tax_incl_cents' => (int) ($line['total_amount_tax_incl_cents'] ?? -1),
             );
+            if (isset($line['harness_configuration_hash'])) $expected['harness_configuration_hash'] = (string) $line['harness_configuration_hash'];
+            $expectedLines[] = $expected;
         }
         $actualLines = array();
         $necklaces = MlabNecklaceCart::cartRows($cart);
         foreach ($cart->getProducts() as $line) {
-            $actualLines[] = array(
+            $actual = array(
                 'product_id' => (int) ($line['id_product'] ?? 0),
                 'product_attribute_id' => (int) ($line['id_product_attribute'] ?? 0),
                 'customization_id' => (int) ($line['id_customization'] ?? 0),
@@ -628,6 +634,9 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
                 'unit_amount_tax_incl_cents' => $this->minorAmount($line['price_wt'] ?? null),
                 'total_amount_tax_incl_cents' => $this->minorAmount($line['total_wt'] ?? null),
             );
+            $harness = MlabFactoryHarnessCart::stored($cart, (int) $line['id_product'], (int) ($line['id_customization'] ?? 0));
+            if ($harness !== null) $actual['harness_configuration_hash'] = $harness['configurationHash'];
+            $actualLines[] = $actual;
         }
         usort($expectedLines, array($this, 'sortSnapshotLines'));
         usort($actualLines, array($this, 'sortSnapshotLines'));
