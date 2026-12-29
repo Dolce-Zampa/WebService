@@ -82,24 +82,18 @@ final class NecklacePreviewGenerationTest extends TestCase
         $ai->method('necklaceGeneratorVersion')->willReturn('model-v1');
         $ai->method('necklaceReferences')->willReturnCallback(function () use (&$bytesVersion) { return [['digest' => $bytesVersion]]; });
         $ai->expects(self::exactly(5))->method('generateNecklacePreview')->willReturn(base64_decode(self::PNG));
-        $storage = new class {
-            public int $uploads = 0;
-            public function ensurePrivateNecklaceStorage(): void {}
-            public function uploadPrivateNecklaceImage($key, $path): bool { $this->uploads++; return is_file($path); }
-            public function privateImageUrl($key): string { return 'https://private.test/' . $key . '?fresh=' . random_int(1, 999999); }
-        };
-        Facade::clearResolvedInstances(); Facade::setFacadeApplication(['cache' => new Repository(new ArrayStore()), 'aws-s3-service' => $storage]);
+        $ai->expects(self::exactly(5))->method('saveNecklaceImage')->willReturn('https://www.dolcezampa.com/img/generated-images/test.png');
+        Facade::clearResolvedInstances(); Facade::setFacadeApplication(['cache' => new Repository(new ArrayStore())]);
         $service = new NecklacePreviewService($gateway, $ai);
         $first = $service->generate(10, null, ['id' => 20], $this->selection, 'ip');
         $again = $service->generate(10, null, ['id' => 20], $this->selection, 'ip');
         self::assertFalse($first['cached']); self::assertTrue($again['cached']);
-        self::assertNotSame($first['preview']['url'], $again['preview']['url']);
+        self::assertSame($first['preview']['url'], $again['preview']['url']);
         $version = 'catalog-v2'; $service->generate(10, null, ['id' => 20], $this->selection, 'ip');
         $bytesVersion = 'bytes-v2'; $service->generate(10, null, ['id' => 20], $this->selection, 'ip');
         $service->generate(10, null, ['id' => 21], $this->selection, 'ip');
         $renamed = $this->selection; $renamed['name'] = 'Luna';
         $service->generate(10, null, ['id' => 20], $renamed, 'ip');
-        self::assertSame(5, $storage->uploads);
         self::assertSame($this->selection, $first['selection']);
     }
 
@@ -115,19 +109,13 @@ final class NecklacePreviewGenerationTest extends TestCase
             if (++$attempts === 1) throw new RuntimeException('Invalid visible name');
             return base64_decode(self::PNG);
         });
-        $storage = new class {
-            public int $uploads = 0;
-            public function ensurePrivateNecklaceStorage(): void {}
-            public function uploadPrivateNecklaceImage($key, $path): bool { $this->uploads++; return true; }
-            public function privateImageUrl($key): string { return 'https://private.test/image'; }
-        };
-        Facade::clearResolvedInstances(); Facade::setFacadeApplication(['cache' => new Repository(new ArrayStore()), 'aws-s3-service' => $storage]);
+        $ai->expects(self::once())->method('saveNecklaceImage')->willReturn('https://www.dolcezampa.com/img/generated-images/test.png');
+        Facade::clearResolvedInstances(); Facade::setFacadeApplication(['cache' => new Repository(new ArrayStore())]);
         $service = new NecklacePreviewService($gateway, $ai);
         try { $service->generate(10, null, ['id' => 20], $this->selection, 'retry-ip'); self::fail('Verification failure published'); }
         catch (RuntimeException $error) { self::assertSame('Invalid visible name', $error->getMessage()); }
-        self::assertSame(0, $storage->uploads);
         self::assertFalse($service->generate(10, null, ['id' => 20], $this->selection, 'retry-ip')['cached']);
-        self::assertSame(1, $storage->uploads); self::assertSame(2, $attempts);
+        self::assertSame(2, $attempts);
     }
 
     public function test_context_creation_is_rate_limited_before_native_cart_is_created(): void

@@ -184,7 +184,7 @@ final class MlabNecklaceCart
     public static function registerPreview(Cart $cart, $productId, array $input, $storageKey)
     {
         $config = self::configuration($productId, $cart->id_shop);
-        if (!$config || !is_string($storageKey) || strpos($storageKey, 'private/necklace-previews/') !== 0 || strpos($storageKey, '..') !== false) self::invalid();
+        if (!$config || !is_string($storageKey) || (strpos($storageKey, 'private/necklace-previews/') !== 0 && !preg_match('/^generated-images\/necklace_[a-f0-9]{48}\.png$/D', $storageKey)) || strpos($storageKey, '..') !== false) self::invalid();
         $selection = MlabNecklaceQuote::validateSelection($config, $input);
         unset($selection['quantity']);
         $id = bin2hex(random_bytes(16));

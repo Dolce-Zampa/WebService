@@ -3,7 +3,6 @@ declare(strict_types=1);
 namespace PS\Webservice\Service\Necklace;
 
 use Illuminate\Support\Facades\Cache;
-use PS\Webservice\Facades\S3Service;
 use PS\Webservice\Service\OpenAIService;
 
 final class NecklacePreviewService
@@ -28,7 +27,6 @@ final class NecklacePreviewService
         // Throttle even material downloads; the separate cart and IP budgets prevent cheap cart rotation.
         $this->limit('cart:' . $nativeCart['id'], 20, 600);
         $this->limit('request:' . $requestIdentity, 40, 600);
-        S3Service::ensurePrivateNecklaceStorage();
         $references = $this->ai->necklaceReferences(array_merge([$materials['baseImage']], array_column($materials['charms'], 'image')));
         $identity = ['cart' => $nativeCart['id'], 'product' => $productId, 'selection' => $canonical, 'materials' => $materials['version'],
             'references' => array_column($references, 'digest'), 'generator' => $this->ai->necklaceGeneratorVersion()];
@@ -37,19 +35,14 @@ final class NecklacePreviewService
         if (!$lock->get()) throw new \RuntimeException('Preview already being generated. Retry shortly.', 409);
         try {
             $storageKey = Cache::get($key);
-            $cached = is_string($storageKey) && str_starts_with($storageKey, 'private/necklace-previews/');
+            $cached = is_string($storageKey) && str_starts_with($storageKey, 'generated-images/necklace_');
             if (!$cached) {
                 $this->limit('generation-cart:' . $nativeCart['id'], 5, 3600);
                 $this->limit('generation-request:' . $requestIdentity, 10, 3600);
                 $bytes = $this->ai->generateNecklacePreview($canonical, $materials, $references);
-                $storageKey = 'private/necklace-previews/' . bin2hex(random_bytes(24)) . '.png';
-                $temporary = tempnam(sys_get_temp_dir(), 'necklace-private-');
-                if ($temporary === false) throw new \RuntimeException('Private image storage unavailable.', 503);
-                try {
-                    if (file_put_contents($temporary, $bytes) === false || !S3Service::uploadPrivateNecklaceImage($storageKey, $temporary)) {
-                        throw new \RuntimeException('Private image storage unavailable.', 503);
-                    }
-                } finally { @unlink($temporary); }
+                $fileName = 'necklace_' . bin2hex(random_bytes(24)) . '.png';
+                $storageKey = 'generated-images/' . $fileName;
+                $this->ai->saveNecklaceImage($bytes, $fileName);
                 Cache::put($key, $storageKey, 86400);
             }
             // Revalidate the live selection/catalog before binding an image to this cart.
@@ -61,7 +54,7 @@ final class NecklacePreviewService
             $id = $registered['id'] ?? null;
             if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/D', $id)) throw new \RuntimeException('Private image reference unavailable.', 503);
             return ['productId' => $productId, 'selection' => $canonical, 'cart' => $nativeCart,
-                'preview' => ['id' => $id, 'url' => S3Service::privateImageUrl($storageKey)], 'cached' => $cached];
+                'preview' => ['id' => $id, 'url' => NecklacePresentation::imageUrl($storageKey)], 'cached' => $cached];
         } finally { $lock->release(); }
     }
 

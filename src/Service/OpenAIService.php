@@ -531,6 +531,11 @@ PROMPT;
         ];
     }
 
+    public function saveNecklaceImage(string $bytes, string $fileName): string
+    {
+        return $this->saveImage(base64_encode($bytes), $fileName);
+    }
+
     protected function saveImage(string $b64, ?string $fileName = null): string
     {
         $outputDir = rtrim(storage_path('generated-images'), DIRECTORY_SEPARATOR);

@@ -46,6 +46,14 @@ final class NecklaceCartTest extends TestCase
         }
         self::assertCount(1, $cart->getProducts());
     }
+    public function test_preview_accepts_existing_generated_image_storage(): void {
+        $cart = new Cart(); $selection = $this->selection();
+        $key = 'generated-images/necklace_' . str_repeat('a', 48) . '.png';
+        $preview = MlabNecklaceCart::registerPreview($cart, 10, $selection, $key);
+        $this->add($cart, $selection, $preview);
+        $metadata = MlabNecklaceCart::metadata(array_values(MlabNecklaceCart::cartRows($cart))[0]);
+        self::assertSame($key, $metadata['preview']['storageKey']);
+    }
     public function test_removal_targets_customization_even_when_catalog_is_disabled(): void {
         $cart = new Cart(); $this->add($cart); $this->add($cart, $this->selection('Luna'));
         $products = $cart->getProducts(); Db::getInstance()->execute('UPDATE ps_webserviceapi_configurator SET active=0');

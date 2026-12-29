@@ -75,6 +75,14 @@ final class NecklacePresentationTest extends TestCase
         self::assertArrayNotHasKey('url', $cart->toArray()['products'][0]['necklace']['preview']);
     }
 
+    public function test_generated_necklace_image_uses_existing_configurator_storage_url(): void
+    {
+        $key = 'generated-images/necklace_' . str_repeat('a', 48) . '.png';
+        $result = NecklacePresentation::decorate(['preview' => ['id' => 'reference', 'storageKey' => $key]]);
+        self::assertSame('https://www.dolcezampa.com/img/' . $key, $result['preview']['url']);
+        self::assertArrayNotHasKey('storageKey', $result['preview']);
+    }
+
     public function test_s3_presigns_only_private_necklace_keys_for_ten_minutes_without_network_requests(): void
     {
         $client = new \Aws\S3\S3Client(['version' => 'latest', 'region' => 'eu-west-1',
