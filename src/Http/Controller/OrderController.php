@@ -15,6 +15,7 @@ use PS\Webservice\Service\Payments\CheckoutPaymentAlreadyCompletedException;
 use PS\Webservice\Service\GiftCard\GiftCardApiException;
 use PS\Webservice\Service\GiftCard\GiftCardCheckoutRateLimiter;
 use PS\Webservice\Service\GiftCard\GiftCardTender;
+use PS\Webservice\Service\Necklace\NecklacePreviewAccess;
 use PS\Webservice\Service\PurchaseProtection\ProtectionQuote;
 use PS\Webservice\Service\PurchaseProtection\ProtectedCartVerifier;
 use PS\Webservice\Service\PurchaseProtection\CartPaymentGuard;
@@ -50,6 +51,7 @@ class OrderController extends CartController
         private readonly ?GiftCardCheckoutRateLimiter $giftCardRateLimiter = null,
         private readonly ?\PS\Webservice\Service\PickupPoints\InpostCheckout $inpostCheckout = null,
         private readonly ?CartPaymentGuard $cartPaymentGuard = null,
+        private readonly ?NecklacePreviewAccess $guestCartAccess = null,
     )
     {
         $this->stripeService = $stripeService;
@@ -112,6 +114,29 @@ class OrderController extends CartController
         return $this->customerRepository->findUserIdFromSub($sub);
     }
 
+    private function checkoutOwnerMatches(Request $request, mixed $customerId, mixed $guestId, mixed $cartId, bool $receipt = false): bool
+    {
+        $authenticated = $this->authenticatedCustomerId($request);
+        $positive = ['options' => ['min_range' => 1]];
+        if ($authenticated !== null) {
+            return $guestId === null && filter_var($customerId, FILTER_VALIDATE_INT, $positive) === $authenticated;
+        }
+        if ($request->hasHeader('Authorization') || $customerId !== null ||
+            filter_var($guestId, FILTER_VALIDATE_INT, $positive) === false) return false;
+        if (!CheckoutCartLock::enabled()) return true;
+        $id = filter_var($cartId, FILTER_VALIDATE_INT, $positive);
+        if ($id === false) return false;
+        if ($this->guestCartAccess?->hasGuestCartProof(
+            $id, $request->getHeaderLine('X-Necklace-Preview-Key'), $receipt
+        ) === true) return true;
+        Log::warning('Guest checkout access denied: ownership proof is missing.', [
+            'cart_id' => $id,
+            'receipt' => $receipt,
+            'path' => $request->getUri()->getPath(),
+        ]);
+        return false;
+    }
+
     public function confirmOrder(Request $request, Response $response, array $argv): Response
     {
         $payload = $request->getParsedBody();
@@ -133,6 +158,9 @@ class OrderController extends CartController
                 'status' => 'invalid_cart_id',
                 'error' => 'Valid cart ID is required'
             ], 400);
+        }
+        if (!$this->checkoutOwnerMatches($request, $customerId, $guestId, $cartId, true)) {
+            return response(['success' => false, 'status' => 'not_found'], 404);
         }
 
         try {
@@ -203,9 +231,7 @@ class OrderController extends CartController
         if ($cartId === false || ($customerId === null) === ($guestId === null)) {
             return response(['error' => 'Invalid cart owner.'], 422);
         }
-        if (($customerId !== null && (filter_var($customerId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false
-                || $this->authenticatedCustomerId($request) !== (int) $customerId))
-            || ($guestId !== null && filter_var($guestId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
+        if (!$this->checkoutOwnerMatches($request, $customerId, $guestId, $cartId)) {
             return response(['error' => 'Cart not found.'], 404);
         }
         try {
@@ -299,10 +325,7 @@ class OrderController extends CartController
         if (!is_string($code) || !preg_match('/^GC-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/D', $code) || $cartId === false) {
             return response(['error' => ['code' => 'card_unavailable']], 422);
         }
-        if (($customerId !== null && ($guestId !== null
-                || filter_var($customerId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false
-                || $this->authenticatedCustomerId($request) !== (int) $customerId))
-            || ($customerId === null && filter_var($guestId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
+        if (!$this->checkoutOwnerMatches($request, $customerId, $guestId, $cartId)) {
             return response(['error' => ['code' => 'unauthorized']], 403);
         }
         try {
@@ -360,6 +383,9 @@ class OrderController extends CartController
         if (!is_array($payload) || !is_string($payload['checkout_snapshot_id'] ?? null)
             || !preg_match('/^[a-f0-9]{32}$/D', $payload['checkout_snapshot_id'])) {
             return response(['error' => ['code' => 'invalid_input']], 422);
+        }
+        if (!$this->checkoutOwnerMatches($request, $payload['id_customer'] ?? null, $payload['id_guest'] ?? null, $payload['id_cart'] ?? null)) {
+            return response(['error' => ['code' => 'card_unavailable']], 404);
         }
         if ($this->checkoutSnapshots === null || $this->giftCardClientFactory === null) {
             return response(['error' => ['code' => 'temporarily_unavailable']], 503);
@@ -466,14 +492,18 @@ class OrderController extends CartController
         $customerId = isset($payload['id_customer']) ? $payload['id_customer'] : null;
         $guestId = isset($payload['id_guest']) ? $payload['id_guest'] : null;
 
-        if ($customerId === null && $guestId === null) {
-            return response(['error' => 'Customer ID or guest ID is required'], 403);
+        if (!$this->checkoutOwnerMatches($request, $customerId, $guestId, $payload['id_cart'] ?? null)) {
+            return response(['error' => ['code' => 'unauthorized']], 403);
+        }
+        $payload['is_guest'] = $customerId === null;
+        if ($customerId !== null) {
+            $payload['create_account'] = false;
+            if (is_array($payload['customer'] ?? null)) {
+                $payload['customer']['id_customer'] = $customerId;
+                unset($payload['customer']['password']);
+            }
         }
         if ($giftCode !== null) {
-            if (($customerId !== null && ($guestId !== null || $this->authenticatedCustomerId($request) !== (int) $customerId))
-                || ($customerId === null && filter_var($guestId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
-                return response(['error' => ['code' => 'unauthorized']], 403);
-            }
             if (($payload['payment_method'] ?? 'stripe') !== 'stripe') {
                 return response(['error' => ['code' => 'unsupported_payment_method']], 422);
             }
@@ -508,14 +538,10 @@ class OrderController extends CartController
         }
 
         $cart = $this->orderService->getCartFromId($payload['id_cart'], $customerId, $guestId);
-        if (is_null($cart)) {
+        if ($cart === null || (int) ($cart->toArray()['id_customer'] ?? 0) !== (int) $customerId) {
             return response([], 404);
         }
         if ($protectionMode) {
-            if (($customerId !== null && ($guestId !== null || $this->authenticatedCustomerId($request) !== (int) $customerId))
-                || ($customerId === null && filter_var($guestId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
-                return response(['error' => 'Cart not found.'], 404);
-            }
             try {
                 $this->cartPaymentGuard->assertNoPendingMutation((int) $payload['id_cart']);
                 $this->cartPaymentGuard->retireUnpaidSessions((int) $payload['id_cart']);
@@ -576,6 +602,8 @@ class OrderController extends CartController
             // Normalize checkout addresses before calling PrestaShop. The module
             // accepts the ISO country too, but deployed versions require the
             // native id_country field when calculating a carrier quote.
+            // Products are loaded from the owned cart below, never from client metadata.
+            unset($payload['products']);
             $newOrder = OrderEntity::create($payload, $this->orderService);
             $checkout = $newOrder->toArray();
             $checkout['delivery_address'] = $checkout['customer']['delivery_address'] ?? null;
@@ -638,7 +666,12 @@ class OrderController extends CartController
                     return response(['error' => 'Purchase protection could not be added to the cart.'], 409);
                 }
             }
-            $orderSession = $this->makeOrder($newOrder, $this->orderService, $cart->toArray()['products'] ?? [], $cart->toArray(), $giftCode !== null);
+            $preparedCart = $cart->toArray();
+            if ($this->cartContainsHarness($preparedCart)
+                && ($this->checkoutSnapshots === null || ($preparedCart['currency_iso'] ?? null) !== 'EUR')) {
+                throw new \PS\Webservice\Service\PS\HarnessQuoteException('harness_pricing_unavailable');
+            }
+            $orderSession = $this->makeOrder($newOrder, $this->orderService, $preparedCart['products'] ?? [], $preparedCart, $giftCode !== null);
             if ($protectionQuote !== null) $orderSession->setPurchaseProtection($protectionQuote, $protectionProductId);
             if (is_string($inpostPointId) && $inpostPointId !== '') {
                 $orderSession->setInpostPointId($inpostPointId);
@@ -718,6 +751,8 @@ class OrderController extends CartController
             ], 201);
         } catch (GiftCardApiException $e) {
             return response(['error' => ['code' => $e->errorCode]], $e->httpStatus);
+        } catch (\PS\Webservice\Service\PS\HarnessQuoteException $e) {
+            return response($e->payload(), $e->getCode())->withHeader('Cache-Control', 'no-store');
         } catch (\InvalidArgumentException $e) {
             Log::critical('Error on create order', ['exception_type' => get_class($e)]);
             return response([
@@ -893,6 +928,9 @@ class OrderController extends CartController
         if (is_null($cart)) {
             return response(['error' => 'Cart not found or access denied'], 404);
         }
+        if ($this->cartContainsHarness($cart->toArray())) {
+            return response(['error' => 'This cart requires the standard checkout.'], 409);
+        }
 
         try {
             $paymentService = $this->stripeService;
@@ -919,6 +957,9 @@ class OrderController extends CartController
     private function persistCheckoutSnapshot(OrderSession $orderSession, array $cart): void
     {
         if ($this->checkoutSnapshots === null) {
+            foreach ($cart['products'] ?? [] as $line) {
+                if (is_array($line['necklace'] ?? null)) throw new \RuntimeException('Necklace checkout snapshots are unavailable.');
+            }
             return;
         }
 
@@ -926,4 +967,14 @@ class OrderController extends CartController
         $orderSession->setCheckoutSnapshotId($snapshot['id']);
     }
 
+    private function cartContainsHarness(array $cart): bool
+    {
+        foreach ($cart['products'] ?? [] as $product) {
+            if (\PS\Webservice\Domain\Object\HarnessCartLine::applies($product)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

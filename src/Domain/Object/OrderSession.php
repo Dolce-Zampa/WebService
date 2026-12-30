@@ -131,6 +131,7 @@ class OrderSession implements ObjectInterface
     /** Creates a payment line from an ownership-checked, server-fetched PrestaShop cart. */
     public function addCartLineItem(array $product): void
     {
+        $harness = HarnessCartLine::applies($product) ? HarnessCartLine::checkoutData($product) : null;
         if (!isset($product['price_wt']) || !is_numeric($product['price_wt']) ||
             !is_finite((float) $product['price_wt']) || (float) $product['price_wt'] < 0 ||
             (int) ($product['quantity'] ?? 0) <= 0) {
@@ -157,6 +158,48 @@ class OrderSession implements ObjectInterface
         $imageId = (int) end($imageParts);
         if ($imageId > 0) {
             $productData['images'] = [build_product_image_url($imageId, $name, 'small_default')];
+        }
+
+        $necklace = $product['necklace'] ?? null;
+        if ($harness !== null && is_array($necklace)) {
+            throw new \InvalidArgumentException('Conflicting cart product configurations.');
+        }
+
+        if (is_array($necklace) || $harness !== null) {
+            $productData['metadata']['id_customization'] = (string) ($product['id_customization'] ?? 0);
+        }
+        if (is_array($necklace)) {
+            $hash = $necklace['configurationHash'] ?? '';
+            if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)
+                || !is_numeric($product['total_wt'] ?? null) || !is_finite((float) $product['total_wt'])
+                || (int) ($product['id_customization'] ?? 0) <= 0) {
+                throw new \InvalidArgumentException('Invalid necklace checkout line.');
+            }
+            $total = (int) round((float) $product['total_wt'] * 100);
+            if ($total < 0) {
+                throw new \InvalidArgumentException('Invalid necklace line total.');
+            }
+            $productData['metadata']['necklace_hash'] = $hash;
+        } elseif ($harness !== null) {
+            $total = $harness['totalCents'];
+            $productData['metadata']['harness_configuration_hash'] = $harness['configuration']['configurationHash'];
+        }
+
+        if (isset($total)) {
+            $quantity = (int) $product['quantity'];
+            $unitCents = intdiv($total, $quantity);
+            $extraCents = $total % $quantity;
+
+            // Split at most once to preserve the native line total in Stripe's integer cents.
+            foreach ([[$unitCents, $quantity - $extraCents], [$unitCents + 1, $extraCents]] as [$cents, $count]) {
+                if ($count > 0) {
+                    $this->data['line_items'][] = [
+                        'price_data' => ['currency' => 'eur', 'product_data' => $productData, 'unit_amount' => $cents],
+                        'quantity' => $count,
+                    ];
+                }
+            }
+            return;
         }
 
         $this->data['line_items'][] = [

@@ -57,6 +57,39 @@ class ProductController extends Controller
         );
     }
 
+    public function necklaceQuote(Request $request, Response $response, array $args): Response
+    {
+        $productId = filter_var($args['id_product'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $input = $request->getParsedBody();
+        if ($productId === false || !is_array($input)) {
+            return response(['code' => 'invalid_necklace_configuration', 'error' => 'Richiesta collana non valida.'], 422)
+                ->withHeader('Cache-Control', 'private, no-store, max-age=0');
+        }
+        try {
+            return response($this->productService->quoteNecklace($productId, $input))
+                ->withHeader('Cache-Control', 'private, no-store, max-age=0');
+        } catch (\PS\Webservice\Service\PS\NecklaceQuoteException $exception) {
+            return response($exception->payload(), $exception->getCode())
+                ->withHeader('Cache-Control', 'private, no-store, max-age=0');
+        }
+    }
+
+    public function harnessQuote(Request $request, Response $response, array $args): Response
+    {
+        $productId = filter_var($args['id_product'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $selection = $request->getParsedBody();
+        if ($productId === false || !is_array($selection)) {
+            return response(['error' => 'Invalid harness request.', 'code' => 'invalid_harness_configuration'], 422)
+                ->withHeader('Cache-Control', 'no-store');
+        }
+        try {
+            return response(['quote' => $this->productService->quoteHarness($productId, $selection)])
+                ->withHeader('Cache-Control', 'no-store');
+        } catch (\PS\Webservice\Service\PS\HarnessQuoteException $error) {
+            return response($error->payload(), $error->getCode())->withHeader('Cache-Control', 'no-store');
+        }
+    }
+
     public function featuredProducts(Request $request, Response $response)
     {
         $featuredProducts = $this->productService->getFeaturedProducts();

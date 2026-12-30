@@ -18,7 +18,7 @@ final class OptionalAuthenticationMiddleware implements MiddlewareInterface
         if (preg_match('/^Bearer\s+(\S+)$/iD', $header, $match)) {
             try {
                 $claims = AwsCognitoClient::decodeAccessToken($match[1]);
-                if (is_array($claims) && is_string($claims['sub'] ?? null) && $claims['sub'] !== '') {
+                if (is_array($claims) && self::validAccessClaims($claims)) {
                     $request = $request->withAttribute('user_id', $claims['sub'])->withAttribute('auth_claims', $claims);
                 }
             } catch (\Throwable $error) {
@@ -26,5 +26,17 @@ final class OptionalAuthenticationMiddleware implements MiddlewareInterface
             }
         }
         return $handler->handle($request);
+    }
+
+    public static function validAccessClaims(array $claims): bool
+    {
+        $region = (string) env('AWS_DEFAULT_REGION', 'eu-west-1');
+        $pool = (string) env('AWS_COGNITO_USER_POOL_ID', '');
+        $client = (string) env('AWS_COGNITO_CLIENT_ID', '');
+        return $pool !== '' && $client !== '' && is_string($claims['sub'] ?? null) && $claims['sub'] !== ''
+            && ($claims['iss'] ?? null) === 'https://cognito-idp.' . $region . '.amazonaws.com/' . $pool
+            && ($claims['token_use'] ?? null) === 'access' && ($claims['client_id'] ?? null) === $client
+            && is_int($claims['exp'] ?? null) && $claims['exp'] > time()
+            && (!isset($claims['nbf']) || (is_int($claims['nbf']) && $claims['nbf'] <= time()));
     }
 }

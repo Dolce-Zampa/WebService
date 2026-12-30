@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/MlabFactoryCartNotes.php';
 require_once __DIR__ . '/MlabFactoryApiException.php';
+require_once __DIR__ . '/MlabNecklaceCart.php';
+require_once __DIR__ . '/MlabFactoryHarnessCart.php';
 
 class MlabFactoryApiHelper
 {
@@ -272,6 +274,7 @@ class MlabFactoryApiHelper
 
     public static function serializeCart(Cart $cart)
     {
+        MlabFactoryHarnessCart::assertRuntime($cart);
         $cartProducts = $cart->getProducts();
         $protectionId = self::getPurchaseProtectionConfig('purchase_protection_product_id', 'PURCHASE_PROTECTION_PRODUCT_ID');
         $protectionId = (int) $protectionId;
@@ -284,9 +287,12 @@ class MlabFactoryApiHelper
         if (!empty($productIds)) {
             $metadata = Db::getInstance()->executeS(
                 'SELECT p.id_product, p.id_manufacturer, p.id_supplier, p.is_virtual,
-                    m.name AS manufacturer_name, pl.link_rewrite
+                    m.name AS manufacturer_name, pl.link_rewrite,
+                    c.active AS configurator_active, c.json AS configurator_json
                 FROM `' . _DB_PREFIX_ . 'product` p
                 LEFT JOIN `' . _DB_PREFIX_ . 'manufacturer` m ON m.id_manufacturer = p.id_manufacturer
+                LEFT JOIN `' . _DB_PREFIX_ . 'webserviceapi_configurator` c ON c.id_product = p.id_product
+                    AND c.id_shop = ' . (int) $cart->id_shop . '
                 LEFT JOIN `' . _DB_PREFIX_ . 'product_lang` pl ON pl.id_product = p.id_product
                     AND pl.id_lang = ' . (int) $cart->id_lang . '
                     AND pl.id_shop = ' . (int) $cart->id_shop . '
@@ -300,18 +306,25 @@ class MlabFactoryApiHelper
             }
         }
 
+        $necklaces = MlabNecklaceCart::cartRows($cart);
         $products = array();
         foreach ($cartProducts as $product) {
             $metadata = $metadataByProductId[(int) $product['id_product']] ?? array();
 
             //get image id
             $idImage = self::getCoverImage($product);
+            $customizationId = (int) ($product['id_customization'] ?? 0);
+            $necklace = isset($necklaces[$customizationId]) ? MlabNecklaceCart::metadata($necklaces[$customizationId]) : null;
+            $harness = MlabFactoryHarnessCart::stored($cart, (int) $product['id_product'], $customizationId);
             $products[] = array(
                 'id_product' => (int) $product['id_product'],
                 'id_image' => $idImage,
                 'id_product_attribute' => (int) $product['id_product_attribute'],
                 'id_customization' => (int) $product['id_customization'],
+                'necklace' => $necklace,
                 'notes' => MlabFactoryCartNotes::get($cart, (int) $product['id_product'], (int) $product['id_customization']),
+                'requires_harness_quote' => $harness !== null || ($necklace === null && MlabFactoryHarnessQuote::isHarness($metadata)),
+                'harness' => $harness,
                 'name' => (string) $product['name'],
                 'is_virtual' => (bool) ($metadata['is_virtual'] ?? $product['is_virtual'] ?? false),
                 'is_purchase_protection' => $protectionId > 0 && (int) $product['id_product'] === $protectionId,
@@ -368,12 +381,15 @@ class MlabFactoryApiHelper
 
     public static function serializeOrder(Order $order)
     {
+        $necklaces = MlabNecklaceCart::orderRows($order);
         $orderRows = array();
         foreach ($order->getProducts() as $product) {
             $cover = Image::getCover((int) $product['product_id']);
             $orderRows[] = array(
                 'id_product' => (int) $product['product_id'],
                 'id_product_attribute' => (int) $product['product_attribute_id'],
+                'id_customization' => (int) ($product['id_customization'] ?? 0),
+                'necklace' => $necklaces[(int) ($product['id_customization'] ?? 0)] ?? null,
                 'reference' => (string) $product['product_reference'],
                 'name' => (string) $product['product_name'],
                 'id_image' => !empty($cover['id_image']) ? (int) $cover['id_image'] : null,

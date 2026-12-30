@@ -182,13 +182,16 @@ final class OrderSecurityTest extends TestCase
 
         $orderService->expects($this->once())
             ->method('getOrderByCartId')
-            ->with(42)
+            ->with(42, 5, null)
             ->willReturn(null);
 
-        $controller = $this->createOrderController($orderService);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($orderService, null, $customerRepository);
 
         $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getParsedBody')->willReturn(['id_cart' => 42]);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
+        $request->method('getParsedBody')->willReturn(['id_cart' => 42, 'id_customer' => 5]);
         $response = $this->createMock(ResponseInterface::class);
 
         $result = $controller->confirmOrder($request, $response, []);
@@ -215,13 +218,16 @@ final class OrderSecurityTest extends TestCase
 
         $orderService->expects($this->once())
             ->method('getOrderByCartId')
-            ->with(42)
+            ->with(42, 5, null)
             ->willReturn($orderEntity);
 
-        $controller = $this->createOrderController($orderService);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($orderService, null, $customerRepository);
 
         $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getParsedBody')->willReturn(['id_cart' => 42]);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
+        $request->method('getParsedBody')->willReturn(['id_cart' => 42, 'id_customer' => 5]);
         $response = $this->createMock(ResponseInterface::class);
 
         $result = $controller->confirmOrder($request, $response, []);
@@ -247,13 +253,16 @@ final class OrderSecurityTest extends TestCase
 
         $orderService->expects($this->once())
             ->method('getOrderByCartId')
-            ->with(42)
+            ->with(42, 5, null)
             ->willReturn($orderEntity);
 
-        $controller = $this->createOrderController($orderService);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($orderService, null, $customerRepository);
 
         $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getParsedBody')->willReturn(['id_cart' => 42]);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
+        $request->method('getParsedBody')->willReturn(['id_cart' => 42, 'id_customer' => 5]);
         $response = $this->createMock(ResponseInterface::class);
 
         $result = $controller->confirmOrder($request, $response, []);
@@ -278,13 +287,16 @@ final class OrderSecurityTest extends TestCase
 
         $orderService->expects($this->once())
             ->method('getOrderByCartId')
-            ->with(42)
+            ->with(42, 5, null)
             ->willReturn($orderEntity);
 
-        $controller = $this->createOrderController($orderService);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($orderService, null, $customerRepository);
 
         $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getParsedBody')->willReturn(['id_cart' => 42]);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
+        $request->method('getParsedBody')->willReturn(['id_cart' => 42, 'id_customer' => 5]);
         $response = $this->createMock(ResponseInterface::class);
 
         $result = $controller->confirmOrder($request, $response, []);
@@ -360,9 +372,12 @@ final class OrderSecurityTest extends TestCase
             ->with(10, 5, null)
             ->willReturn(null);
 
-        $controller = $this->createOrderController($orderService);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($orderService, null, $customerRepository);
 
         $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
         $request->method('getParsedBody')->willReturn([
             'id_cart' => 10,
             'id_customer' => 5,
@@ -382,10 +397,13 @@ final class OrderSecurityTest extends TestCase
             ->onlyMethods(['getCartFromId'])
             ->getMock();
         $orderService->expects($this->once())->method('getCartFromId')
-            ->willReturn(CartEntity::create(['id' => 10, 'products' => [['id_product' => 1]], 'is_virtual' => false], $orderService));
+            ->willReturn(CartEntity::create(['id' => 10, 'id_customer' => 5, 'products' => [['id_product' => 1]], 'is_virtual' => false], $orderService));
 
-        $controller = $this->createOrderController($orderService);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($orderService, null, $customerRepository);
         $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
         $request->method('getParsedBody')->willReturn([
             'id_cart' => 10,
             'id_customer' => 5,
@@ -437,6 +455,7 @@ final class OrderSecurityTest extends TestCase
 
         $cartEntity = CartEntity::create([
             'id' => 10,
+            'id_customer' => 5,
             'id_carrier' => 2,
             'products' => [
                 ['id_product' => 7, 'id_product_attribute' => 665, 'quantity' => $firstQuantity, 'name' => 'Croquette', 'attributes' => 'Formato: 12 kg', 'reference' => 'CROQ-12', 'price_wt' => $firstPrice],
@@ -485,9 +504,12 @@ final class OrderSecurityTest extends TestCase
                 }
                 return 'https://example.com/checkout';
             });
-        $controller = $this->createOrderController($serviceMock, $stripe);
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = $this->createOrderController($serviceMock, $stripe, $customerRepository);
 
         $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
         $request->method('getParsedBody')->willReturn([
             'id' => 1,
             'id_cart' => 10,
@@ -495,7 +517,7 @@ final class OrderSecurityTest extends TestCase
             'id_carrier' => 2,
             'shipping_expected_cents' => (int) round($expectedShipping * 100),
             'id_lang' => 1,
-            'paymentMethod' => 'stripe',
+            'payment_module' => 'webserviceapi',
             'reference' => 'REF123',
             'current_state' => 2,
             'date_add' => '2026-01-01',
@@ -533,14 +555,17 @@ final class OrderSecurityTest extends TestCase
         $service = $this->getMockBuilder(Order::class)->disableOriginalConstructor()
             ->onlyMethods(['getCartFromId', 'prepareCouponCart'])->getMock();
         $cart = CartEntity::create([
-            'id' => 10, 'products' => [['id_product' => 7, 'name' => 'Collare', 'quantity' => 1, 'price_wt' => 25]],
+            'id' => 10, 'id_customer' => 5, 'products' => [['id_product' => 7, 'name' => 'Collare', 'quantity' => 1, 'price_wt' => 25]],
             'totals' => ['shipping_tax_incl' => 7.80], 'cart_rules' => [],
         ], $service);
         $service->method('getCartFromId')->willReturn($cart);
         $service->method('prepareCouponCart')->willReturn($cart);
         $stripe = $this->createMock(PaymentGatewayInterface::class);
         $stripe->expects($this->never())->method('createPaymentSession');
+        $customerRepository = $this->createMock(PrestashopRepository::class);
+        $customerRepository->method('findUserIdFromSub')->with('buyer')->willReturn(5);
         $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
         $request->method('getParsedBody')->willReturn([
             'id_cart' => 10, 'id_customer' => 5, 'id_carrier' => 20, 'id_lang' => 1,
             'shipping_expected_cents' => 390,
@@ -548,7 +573,7 @@ final class OrderSecurityTest extends TestCase
             'delivery_address' => ['address1' => 'Via Roma', 'city' => 'Roma', 'id_country' => 10],
             'invoice_address' => ['address1' => 'Via Roma', 'city' => 'Roma', 'id_country' => 10],
         ]);
-        $response = $this->createOrderController($service, $stripe)->createOrder($request, $this->createMock(ResponseInterface::class), []);
+        $response = $this->createOrderController($service, $stripe, $customerRepository)->createOrder($request, $this->createMock(ResponseInterface::class), []);
         self::assertSame(409, $response->getStatusCode());
     }
 

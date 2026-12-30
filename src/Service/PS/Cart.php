@@ -22,6 +22,39 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         else $this->httpService->setUrl($legacyPath);
     }
 
+    public function openAccountCart(int $customerId, ?int $cartId = null, bool $includeOrdered = false): ?CartEntity
+    {
+        $query = ['open_account_cart' => 1, 'id_customer' => $customerId, 'id_cart' => $cartId];
+        // Only the idempotent claim retry asks for carts that already have an order.
+        if ($includeOrdered) $query['include_ordered'] = 1;
+        $this->httpService->setModuleController('cart', $query);
+        $result = $this->httpService->invoke('GET');
+        if ($result->getHttpCode() === 404) return null;
+        if ($result->failed()) throw new PrestashopConnectorException($result);
+        $cart = $result->toArray()['data']['cart'] ?? null;
+        if (!is_array($cart) || (int) ($cart['id_customer'] ?? 0) !== $customerId) {
+            throw new \RuntimeException('Invalid account cart.');
+        }
+        return CartEntity::create($cart, $this);
+    }
+
+    public function claimGuestCart(int $cartId, int $customerId, string $key): CartEntity
+    {
+        $this->httpService->setModuleController('cart');
+        $result = $this->httpService->invoke('POST', [
+            'action' => 'claim_guest_cart',
+            'id_cart' => $cartId,
+            'id_customer' => $customerId,
+            'previewAccessKey' => $key,
+        ]);
+        if ($result->failed()) throw new PrestashopConnectorException($result);
+        $cart = $result->toArray()['data']['cart'] ?? null;
+        if (!is_array($cart) || (int) ($cart['id_customer'] ?? 0) !== $customerId || (int) ($cart['id'] ?? 0) !== $cartId) {
+            throw new \RuntimeException('Invalid claimed cart.');
+        }
+        return CartEntity::create($cart, $this);
+    }
+
     public function getCartListFromUserId(?string $customerId = null, ?string $guestId = null): ?CartEntity
     {
         $queryString = http_build_query([
@@ -87,8 +120,14 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'notes' => $cartOptions['notes'] ?? null,
             'op' => 'up'
         ];
+        if (array_key_exists('necklace', $cartOptions)) {
+            $products['necklace'] = $cartOptions['necklace'];
+        }
+        if (array_key_exists('harness', $cartOptions)) {
+            $products['harness'] = $cartOptions['harness'];
+        }
         $cartOptions['products'] = [$products];
-        $payload = CartEntity::create($cartOptions, $this);
+        $payload = CartEntity::createForMutation($cartOptions, $this);
 
         try {
             $response = $this->httpService->invoke('POST', [
@@ -100,6 +139,8 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         }
 
         if($response->failed()) {
+            $harnessError = HarnessQuoteException::fromModule($response->toArray(), $response->getHttpCode());
+            if ($harnessError !== null) throw $harnessError;
             Log::error('Failed to create cart', ['status' => $response->getHttpCode()]);
             throw new PrestashopConnectorException($response);
         }
@@ -163,16 +204,20 @@ class Cart extends Carrier implements PrestashopServiceInterface {
             'notes' => $product['notes'] ?? null,
             'op' => $op
         ];
+        if (array_key_exists('harness', $product)) {
+            $products['harness'] = $product['harness'];
+        }
 
+        if (array_key_exists('necklace', $product)) $products['necklace'] = $product['necklace'];
         if($isGuest) {
-            $payload = CartEntity::create([
+            $payload = CartEntity::createForMutation([
                 'id' => $cartId,
                 'products' => [$products],
                 'id_guest' => $customerId,
                 'customizations' => $product['customizations'] ?? [],
             ], $this);
         } else {
-            $payload = CartEntity::create([
+            $payload = CartEntity::createForMutation([
                 'id' => $cartId,
                 'products' => [$products],
                 'id_customer' => $customerId,
@@ -190,6 +235,8 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         }
 
         if($response->failed()) {
+            $harnessError = HarnessQuoteException::fromModule($response->toArray(), $response->getHttpCode());
+            if ($harnessError !== null) throw $harnessError;
             if ($response->getHttpCode() === 404) {
                 throw new CartUpdateNotFoundException($response);
             }

@@ -110,6 +110,12 @@ class OrderEntity implements ObjectInterface
                 $data[$field] = $this->data[$field];
             }
         }
+        if (is_array($data['products'] ?? null)) {
+            foreach ($data['products'] as &$line) {
+                if (is_array($line['necklace'] ?? null)) $line['necklace'] = \PS\Webservice\Service\Necklace\NecklacePresentation::decorate($line['necklace']);
+            }
+            unset($line);
+        }
         foreach (['id_address_delivery', 'id_address_invoice'] as $field) {
             if (array_key_exists($field, $this->data)) {
                 $data[$field] = $this->data[$field];
