@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use PS\Webservice\Http\Controller\CartController;
+use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\PS\Cart;
 use Illuminate\Support\Collection;
 use PHPUnit\Framework\TestCase;
@@ -61,14 +62,17 @@ final class CartCouponControllerTest extends TestCase
 
         $cartService->expects($this->once())
             ->method('validateCoupon')
-            ->with('SAVE10', 5, 'cust', null)
+            ->with('SAVE10', 5, '5', null)
             ->willReturn(['valid' => true]);
 
-        $controller = new CartController($cartService);
+        $customers = $this->createMock(PrestashopRepository::class);
+        $customers->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        $controller = new CartController($cartService, null, $customers);
 
         $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getParsedBody')->willReturn(['customer_id' => 'cust']);
-        $request->method('getQueryParams')->willReturn(['customer_id' => 'cust']);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
+        $request->method('getParsedBody')->willReturn(['customer_id' => '5']);
+        $request->method('getQueryParams')->willReturn(['customer_id' => '5']);
         $response = $this->createMock(ResponseInterface::class);
 
         $result = $controller->validateCoupon($request, $response, ['code' => 'SAVE10', 'cartId' => 5]);

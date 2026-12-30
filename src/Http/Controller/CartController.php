@@ -7,9 +7,11 @@ use PS\Webservice\Domain\Entities\CartEntity;
 use PS\Webservice\Domain\Entities\CartRuleEntity;
 use PS\Webservice\Domain\Object\Filter;
 use PS\Webservice\Facades\JsonDataStorage;
+use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use PS\Webservice\Service\PS\Cart;
+use PS\Webservice\Service\PS\PrestashopConnectorException;
 use PS\Webservice\Repositories\PrestashopRepository;
 use PS\Webservice\Service\Necklace\NecklacePreviewAccess;
 use PS\Webservice\Service\PS\CartUpdateNotFoundException;
@@ -40,8 +42,13 @@ class CartController extends Controller {
         if ($this->cartCustomerId($request) !== $customerId) return false;
         if ($customerId !== null) return true;
         if ($request->hasHeader('Authorization')) return false;
-        return $cartId === null || !CheckoutCartLock::enabled()
-            || $this->guestCartAccess?->hasGuestCartProof($cartId, $request->getHeaderLine('X-Necklace-Preview-Key')) === true;
+        if ($cartId === null || !CheckoutCartLock::enabled()) return true;
+        if ($this->guestCartAccess?->hasGuestCartProof($cartId, $request->getHeaderLine('X-Necklace-Preview-Key')) === true) return true;
+        Log::warning('Guest cart access denied: ownership proof is missing.', [
+            'cart_id' => $cartId,
+            'path' => $request->getUri()->getPath(),
+        ]);
+        return false;
     }
 
     public function accountCart(Request $request, Response $response, array $argv): Response
@@ -66,6 +73,10 @@ class CartController extends Controller {
         $cartId = filter_var($argv['cartId'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $key = $request->getHeaderLine('X-Necklace-Preview-Key');
         if ($cartId === false || !preg_match('/^[a-f0-9]{64}$/D', $key)) {
+            Log::warning('Guest cart claim denied: ownership proof is missing.', [
+                'cart_id' => $cartId === false ? null : $cartId,
+                'customer_id' => $customerId,
+            ]);
             return response(['error' => 'Guest cart ownership proof is required.'], 403);
         }
         // Native cart writers and checkout must share the same lock as the transfer.
@@ -75,11 +86,17 @@ class CartController extends Controller {
 
         try {
             return (new CheckoutCartLock())->run($cartId, function () use ($cartId, $customerId, $key) {
-                $cart = $this->cartService->openAccountCart($customerId, $cartId);
+                // Idempotent retry: a cart already owned by this customer is returned
+                // as-is, even when an order was already placed on it.
+                $cart = $this->cartService->openAccountCart($customerId, $cartId, true);
                 if ($cart !== null) {
                     return response(['customer_id' => $customerId, 'cart' => $cart->toArray()]);
                 }
                 if (!$this->guestCartAccess->hasGuestCartProof($cartId, $key)) {
+                    Log::warning('Guest cart claim denied: ownership proof is missing.', [
+                        'cart_id' => $cartId,
+                        'customer_id' => $customerId,
+                    ]);
                     return response(['error' => 'Guest cart ownership could not be verified.'], 403);
                 }
                 $this->cartPaymentGuard->assertNoPendingMutation($cartId);
@@ -88,8 +105,35 @@ class CartController extends Controller {
                 return response(['customer_id' => $customerId, 'cart' => $cart->toArray()]);
             });
         } catch (\Throwable $error) {
-            return response(['error' => 'Cart association could not be completed.'], 409);
+            $status = $this->claimFailureStatus($error);
+            Log::error('Guest cart association failed.', [
+                'cart_id' => $cartId,
+                'customer_id' => $customerId,
+                'http_status' => $status,
+                'exception_type' => get_class($error),
+            ]);
+            return response(['error' => 'Cart association could not be completed.'], $status);
         }
+    }
+
+    /** Infrastructure/transient failures are retryable (503); ownership/state rejections are conflicts (409). */
+    private function claimFailureStatus(\Throwable $error): int
+    {
+        if ($error instanceof PrestashopConnectorException) {
+            return $error->httpStatus >= 400 && $error->httpStatus < 500 ? 409 : 503;
+        }
+        if ($error instanceof \RuntimeException && in_array($error->getMessage(), [
+            // CheckoutCartLock contention and CartPaymentGuard rejections.
+            'The cart is already being updated.',
+            'The cart requires manual reconciliation.',
+            'The cart has an existing paid checkout.',
+            'The cart has an active gift card reservation.',
+            'An earlier checkout requires reconciliation.',
+        ], true)) {
+            return 409;
+        }
+        // Lock/Redis/cache unavailability, invalid upstream responses and unknown errors.
+        return 503;
     }
 
     public function getCartList(Request $request, Response $response, array $argv): Response

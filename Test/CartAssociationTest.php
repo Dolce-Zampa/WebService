@@ -43,7 +43,10 @@ final class CartAssociationTest extends TestCase
         $lock->method('get')->willReturn(true);
         $store = $this->createMock(RedisStore::class);
         $store->expects(self::once())->method('lock')->with('purchase-protection-cart:42', 0)->willReturn($lock);
-        Facade::setFacadeApplication(['cache' => new Repository($store)]);
+        Facade::setFacadeApplication([
+            'cache' => new Repository($store),
+            'log' => new \Psr\Log\NullLogger(),
+        ]);
 
         $capsule = new Manager();
         $capsule->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
@@ -63,7 +66,7 @@ final class CartAssociationTest extends TestCase
         $carts = $this->createMock(Cart::class);
         $line = ['id_product' => 17, 'id_product_attribute' => 3, 'id_customization' => 19, 'quantity' => 2];
         $adopted = CartEntity::create(['id' => 42, 'id_customer' => 5, 'products' => [$line]], $carts);
-        $carts->expects(self::once())->method('openAccountCart')->with(5, 42)->willReturn($alreadyClaimed ? $adopted : null);
+        $carts->expects(self::once())->method('openAccountCart')->with(5, 42, true)->willReturn($alreadyClaimed ? $adopted : null);
         $adopts = $validProof && !$paid && !$alreadyClaimed;
         $carts->expects($adopts ? self::once() : self::never())->method('claimGuestCart')->with(42, 5, $key)->willReturn($adopted);
         $payments = $this->createMock(PaymentGatewayInterface::class);

@@ -56,4 +56,72 @@ final class NativeCartAssociationTest extends TestCase
         $this->expectException(MlabFactoryApiException::class);
         $assertOwner->invoke($order, $cart, ['id_guest' => 13], false);
     }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testGuestConfirmationRetryAcceptsOnlyTheGuestDerivedCustomer(): void
+    {
+        require __DIR__ . '/stubs/cart-transfer-runtime.php';
+        require __DIR__ . '/../resources/prestashop-modules/webserviceapi/controllers/front/order.php';
+        $db = Db::getInstance();
+        $db->execute("INSERT INTO ps_cart VALUES (50,77,13,'guest-key',4,4,3),(51,78,13,'guest-key',4,4,3),(52,79,13,'guest-key',4,4,3)");
+        Customer::$rows = [
+            77 => ['is_guest' => 1, 'email' => 'guest@example.test'],
+            78 => ['is_guest' => 0, 'email' => 'buyer@example.test'],
+            79 => ['is_guest' => 0, 'email' => 'other@example.test'],
+        ];
+        $order = new webserviceapiorderModuleFrontController();
+        $assertOwner = new ReflectionMethod($order, 'assertConfirmationOwner');
+
+        // A guest customer already attached by the first guest flow may retry.
+        $assertOwner->invoke($order, new Cart(50), ['id_guest' => 13], false);
+        // A registered account matching the checkout email may also retry.
+        $assertOwner->invoke($order, new Cart(51), ['id_guest' => 13, 'email' => ' Buyer@Example.TEST '], false);
+
+        foreach ([
+            [new Cart(50), ['id_guest' => 14]],
+            [new Cart(51), ['id_guest' => 13]],
+            [new Cart(52), ['id_guest' => 13, 'email' => 'buyer@example.test']],
+        ] as [$cart, $payload]) {
+            try {
+                $assertOwner->invoke($order, $cart, $payload, false);
+                self::fail('Guest confirmation accepted a cart owned by another customer.');
+            } catch (MlabFactoryApiException $error) {
+                self::assertSame(409, $error->getStatusCode());
+            }
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testClaimRemovesThePurchaseProtectionLineAndCartRules(): void
+    {
+        require __DIR__ . '/stubs/cart-transfer-runtime.php';
+        require __DIR__ . '/../resources/prestashop-modules/webserviceapi/controllers/front/cart.php';
+        Configuration::$values['PURCHASE_PROTECTION_PRODUCT_ID'] = '99';
+        SpecificPrice::$deletedByIdCart = [];
+        SpecificPrice::$flushCalls = 0;
+        $db = Db::getInstance();
+        $db->execute("INSERT INTO ps_cart VALUES (42,0,13,'guest-key',4,4,3)");
+        $db->execute('INSERT INTO ps_cart_product VALUES (42,7,8,11,2),(42,99,0,0,1)');
+        $db->execute('INSERT INTO ps_cart_cart_rule VALUES (42,7),(42,8)');
+        $key = str_repeat('a', 64);
+        $db->pdo->prepare('INSERT INTO ps_webserviceapi_necklace_guest_owner VALUES (42,?)')->execute([hash('sha256', $key)]);
+
+        $controller = new class extends webserviceapicartModuleFrontController {
+            public function claim(string $key, int $customer): Cart
+            {
+                $this->context = (object) ['shop' => (object) ['id' => 1]];
+                return $this->claimGuestCart(['id_cart' => 42, 'id_customer' => $customer, 'previewAccessKey' => $key]);
+            }
+        };
+        $cart = $controller->claim($key, 5);
+
+        self::assertSame(5, $cart->id_customer);
+        self::assertSame(0, $cart->id_guest);
+        self::assertSame([7], array_column($cart->getProducts(), 'id_product'));
+        self::assertSame([], $db->executeS('SELECT * FROM ps_cart_cart_rule WHERE id_cart=42'));
+        self::assertSame([[42, 99, 0]], SpecificPrice::$deletedByIdCart);
+        self::assertSame(1, SpecificPrice::$flushCalls);
+    }
 }

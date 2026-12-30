@@ -5,14 +5,39 @@ const _DB_PREFIX_ = 'ps_';
 class ModuleFrontController { public $context; }
 class Product { public static function flushPriceCache() {} }
 class Validate { public static function isLoadedObject($object) { return !empty($object->id); } }
-class Configuration { public static function get($key) { return false; } }
+class Configuration {
+    public static array $values = [];
+    public static function get($key) { return self::$values[$key] ?? false; }
+}
 class Address { public static function getCountryAndState($id) { return ['id_country' => 1]; } }
 class Currency { public function __construct(public int $id) {} }
 class Language { public function __construct(public int $id) {} }
 class Country { public function __construct(public int $id) {} }
 class Customer {
+    public static array $rows = [];
     public string $secure_key = 'registered-customer-key';
-    public function __construct(public int $id) {}
+    public int $is_guest = 0;
+    public string $email = '';
+    public function __construct(public int $id)
+    {
+        $row = self::$rows[$id] ?? null;
+        if (is_array($row)) {
+            $this->is_guest = (int) ($row['is_guest'] ?? 0);
+            $this->email = (string) ($row['email'] ?? '');
+            if (isset($row['secure_key'])) $this->secure_key = (string) $row['secure_key'];
+        }
+    }
+}
+
+class SpecificPrice {
+    public static array $deletedByIdCart = [];
+    public static int $flushCalls = 0;
+    public static function deleteByIdCart($idCart, $idProduct, $idShop = 0)
+    {
+        self::$deletedByIdCart[] = [(int) $idCart, (int) $idProduct, (int) $idShop];
+        return true;
+    }
+    public static function flushCache() { self::$flushCalls++; }
 }
 
 class Db
@@ -67,6 +92,10 @@ class Cart
     public function orderExists() { return (bool) Order::getIdByCartId($this->id); }
     public function setDeliveryOption($option) { $this->id_carrier = 0; }
     public function removeCartRule($rule) { return Db::getInstance()->delete('cart_cart_rule', 'id_cart=' . $this->id . ' AND id_cart_rule=' . $rule); }
+    public function deleteProduct($idProduct, $idProductAttribute = null, $idCustomization = null, $idAddressDelivery = null)
+    {
+        return Db::getInstance()->delete('cart_product', 'id_cart=' . $this->id . ' AND id_product=' . (int) $idProduct);
+    }
 
     public function update()
     {

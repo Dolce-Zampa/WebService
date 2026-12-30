@@ -22,11 +22,12 @@ class Cart extends Carrier implements PrestashopServiceInterface {
         else $this->httpService->setUrl($legacyPath);
     }
 
-    public function openAccountCart(int $customerId, ?int $cartId = null): ?CartEntity
+    public function openAccountCart(int $customerId, ?int $cartId = null, bool $includeOrdered = false): ?CartEntity
     {
-        $this->httpService->setModuleController('cart', [
-            'open_account_cart' => 1, 'id_customer' => $customerId, 'id_cart' => $cartId,
-        ]);
+        $query = ['open_account_cart' => 1, 'id_customer' => $customerId, 'id_cart' => $cartId];
+        // Only the idempotent claim retry asks for carts that already have an order.
+        if ($includeOrdered) $query['include_ordered'] = 1;
+        $this->httpService->setModuleController('cart', $query);
         $result = $this->httpService->invoke('GET');
         if ($result->getHttpCode() === 404) return null;
         if ($result->failed()) throw new PrestashopConnectorException($result);

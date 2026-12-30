@@ -125,9 +125,16 @@ class OrderController extends CartController
             filter_var($guestId, FILTER_VALIDATE_INT, $positive) === false) return false;
         if (!CheckoutCartLock::enabled()) return true;
         $id = filter_var($cartId, FILTER_VALIDATE_INT, $positive);
-        return $id !== false && $this->guestCartAccess?->hasGuestCartProof(
+        if ($id === false) return false;
+        if ($this->guestCartAccess?->hasGuestCartProof(
             $id, $request->getHeaderLine('X-Necklace-Preview-Key'), $receipt
-        ) === true;
+        ) === true) return true;
+        Log::warning('Guest checkout access denied: ownership proof is missing.', [
+            'cart_id' => $id,
+            'receipt' => $receipt,
+            'path' => $request->getUri()->getPath(),
+        ]);
+        return false;
     }
 
     public function confirmOrder(Request $request, Response $response, array $argv): Response

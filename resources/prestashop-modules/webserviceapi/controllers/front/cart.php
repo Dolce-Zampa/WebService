@@ -609,7 +609,10 @@ class webserviceapicartModuleFrontController extends MlabFactoryApiBaseModuleFro
             ? $this->getCartById($idCart, $idCustomer, $idGuest)
             : $this->getLatestOpenCart($idCustomer, $idGuest);
 
-        if ($openAccountCart && ((int) $cart->id_shop !== (int) $this->context->shop->id || $cart->orderExists())) {
+        // The idempotent claim retry may return a cart that already has an order;
+        // ownership and shop are still enforced by getCartById and the shop check.
+        $includeOrdered = $openAccountCart && (bool) Tools::getValue('include_ordered');
+        if ($openAccountCart && ((int) $cart->id_shop !== (int) $this->context->shop->id || (!$includeOrdered && $cart->orderExists()))) {
             throw new MlabFactoryApiException('Open cart not found.', 404);
         }
         if ($openAccountCart) MlabFactoryCoupon::setContext($cart, $this->context);

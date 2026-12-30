@@ -574,8 +574,29 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         $guest = (int) ($payload['id_guest'] ?? 0);
         $ownerMatches = $customer > 0
             ? $guest === 0 && (int) $cart->id_customer === $customer
-            : $guest > 0 && (int) $cart->id_guest === $guest && ((int) $cart->id_customer === 0 || $alreadyOrdered);
+            : $guest > 0 && (int) $cart->id_guest === $guest
+                && ((int) $cart->id_customer === 0 || $alreadyOrdered || $this->isGuestConfirmationRetry($cart, $payload));
         if (!$ownerMatches) throw new MlabFactoryApiException('Checkout owner does not match the cart.', 409);
+    }
+
+    /**
+     * A first confirmation can fail after the guest-derived customer was already
+     * attached to the cart (coupon, snapshot or deadlock errors) but before
+     * validateOrder ran. Accept the payment retry only when the attached customer
+     * is the one the guest flow itself resolves: a guest customer, or the account
+     * matching the checkout email. A registered customer's cart stays blocked.
+     */
+    private function isGuestConfirmationRetry(Cart $cart, array $payload)
+    {
+        $attached = new Customer((int) $cart->id_customer);
+        if (!Validate::isLoadedObject($attached)) {
+            return false;
+        }
+        if ((int) $attached->is_guest === 1) {
+            return true;
+        }
+        $email = trim((string) ($payload['email'] ?? ''));
+        return $email !== '' && strcasecmp((string) $attached->email, $email) === 0;
     }
 
     private function assertCheckoutSnapshotMatchesCart(Cart $cart, $snapshotId, $carrierId, $amountPaid, array $owner = [])
