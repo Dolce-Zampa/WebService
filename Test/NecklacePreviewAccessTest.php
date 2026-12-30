@@ -25,7 +25,7 @@ final class NecklacePreviewAccessTest extends TestCase
     public function test_guest_capability_is_cart_scoped_and_registered_owner_comes_from_validated_claims(): void
     {
         $capsule = new Manager(); $capsule->addConnection(['driver' => 'sqlite', 'database' => ':memory:']); $db = $capsule->getConnection();
-        $db->statement('CREATE TABLE cart(id_cart INTEGER,id_customer INTEGER)'); $db->table('cart')->insert([['id_cart' => 10, 'id_customer' => 0], ['id_cart' => 11, 'id_customer' => 0], ['id_cart' => 12, 'id_customer' => 9]]);
+        $db->statement('CREATE TABLE cart(id_cart INTEGER,id_customer INTEGER,id_guest INTEGER DEFAULT 6)'); $db->table('cart')->insert([['id_cart' => 10, 'id_customer' => 0], ['id_cart' => 11, 'id_customer' => 0], ['id_cart' => 12, 'id_customer' => 9]]);
         $db->statement('CREATE TABLE webserviceapi_necklace_guest_owner(id_cart INTEGER,token_hash TEXT)');
         $key = str_repeat('a', 64); $db->table('webserviceapi_necklace_guest_owner')->insert(['id_cart' => 10, 'token_hash' => hash('sha256', $key)]);
         $db->statement('CREATE TABLE customer(id_customer INTEGER,sub TEXT,deleted INTEGER)'); $db->table('customer')->insert(['id_customer' => 9, 'sub' => 'verified-sub', 'deleted' => 0]);

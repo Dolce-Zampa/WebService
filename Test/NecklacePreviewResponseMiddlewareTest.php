@@ -21,7 +21,7 @@ final class NecklacePreviewResponseMiddlewareTest extends TestCase
         $capsule = new Manager();
         $capsule->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         $db = $capsule->getConnection();
-        $db->statement('CREATE TABLE cart (id_cart INTEGER PRIMARY KEY, id_customer INTEGER)');
+        $db->statement('CREATE TABLE cart (id_cart INTEGER PRIMARY KEY, id_customer INTEGER, id_guest INTEGER DEFAULT 6)');
         $db->statement('CREATE TABLE webserviceapi_necklace_guest_owner (id_cart INTEGER PRIMARY KEY, token_hash TEXT)');
         $db->table('cart')->insert([['id_cart' => 10, 'id_customer' => 0], ['id_cart' => 11, 'id_customer' => 0]]);
         $this->key = str_repeat('a', 64);

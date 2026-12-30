@@ -28,6 +28,15 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
         if (!Validate::isLoadedObject($cart)) {
             throw new MlabFactoryApiException('Cart not found.', 404, array('id_cart' => (int) $payload['id_cart']));
         }
+        $existingOrderId = (int) Order::getIdByCartId((int) $cart->id);
+        $this->assertConfirmationOwner($cart, $payload, $existingOrderId > 0);
+        if ($existingOrderId > 0) {
+            $order = new Order($existingOrderId);
+            if ((int) $order->id_customer !== (int) $cart->id_customer) {
+                throw new MlabFactoryApiException('Order owner changed.', 409);
+            }
+            return ['message' => 'Order already exists for this cart.', 'order' => MlabFactoryApiHelper::serializeOrder($order)];
+        }
 
         if (!count($cart->getProducts())) {
             throw new MlabFactoryApiException('Cart is empty.', 422, array('id_cart' => (int) $cart->id));
@@ -107,22 +116,6 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
             : (int) Configuration::get('PS_COUNTRY_DEFAULT');
         $this->context->country = new Country($countryId);
 
-        // Check if order already exists for this cart
-        $existingOrderId = (int) Db::getInstance()->getValue(
-            'SELECT `id_order`
-            FROM `' . _DB_PREFIX_ . 'orders`
-            WHERE `id_cart` = ' . (int) $cart->id
-        );
-
-        if ($existingOrderId > 0) {
-            $order = new Order($existingOrderId);
-
-            return array(
-                'message' => 'Order already exists for this cart.',
-                'order' => MlabFactoryApiHelper::serializeOrder($order),
-            );
-        }
-
         if (!empty($payload['coupon_code'])) {
             $result = $this->applyCouponToCart($cart, trim((string) $payload['coupon_code']));
             if (!$result['success']) {
@@ -147,7 +140,7 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
             // A paid snapshot is immutable. In particular, the legacy generic
             // fee product must never be used to reconcile a protected cart.
             MlabFactoryHarnessCart::validateCart($this->module, $cart);
-            $this->assertCheckoutSnapshotMatchesCart($cart, $checkoutSnapshotId, $carrierId, $amountPaid);
+            $this->assertCheckoutSnapshotMatchesCart($cart, $checkoutSnapshotId, $carrierId, $amountPaid, $payload);
         } elseif (count($cart->getCartRules(CartRule::FILTER_ACTION_ALL, false))) {
             if (!is_finite($amountPaid) || $amountPaid < 0 || abs($amountPaid - (float) $cart->getOrderTotal(true, Cart::BOTH)) > 0.01) {
                 throw new MlabFactoryApiException('Paid amount does not match the discounted cart total.', 422);
@@ -575,7 +568,38 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
      * still editable. Confirm only when that cart still equals the immutable
      * server quote stored with the Checkout Session.
      */
-    private function assertCheckoutSnapshotMatchesCart(Cart $cart, $snapshotId, $carrierId, $amountPaid)
+    private function assertConfirmationOwner(Cart $cart, array $payload, bool $alreadyOrdered)
+    {
+        $customer = (int) ($payload['id_customer'] ?? 0);
+        $guest = (int) ($payload['id_guest'] ?? 0);
+        $ownerMatches = $customer > 0
+            ? $guest === 0 && (int) $cart->id_customer === $customer
+            : $guest > 0 && (int) $cart->id_guest === $guest
+                && ((int) $cart->id_customer === 0 || $alreadyOrdered || $this->isGuestConfirmationRetry($cart, $payload));
+        if (!$ownerMatches) throw new MlabFactoryApiException('Checkout owner does not match the cart.', 409);
+    }
+
+    /**
+     * A first confirmation can fail after the guest-derived customer was already
+     * attached to the cart (coupon, snapshot or deadlock errors) but before
+     * validateOrder ran. Accept the payment retry only when the attached customer
+     * is the one the guest flow itself resolves: a guest customer, or the account
+     * matching the checkout email. A registered customer's cart stays blocked.
+     */
+    private function isGuestConfirmationRetry(Cart $cart, array $payload)
+    {
+        $attached = new Customer((int) $cart->id_customer);
+        if (!Validate::isLoadedObject($attached)) {
+            return false;
+        }
+        if ((int) $attached->is_guest === 1) {
+            return true;
+        }
+        $email = trim((string) ($payload['email'] ?? ''));
+        return $email !== '' && strcasecmp((string) $attached->email, $email) === 0;
+    }
+
+    private function assertCheckoutSnapshotMatchesCart(Cart $cart, $snapshotId, $carrierId, $amountPaid, array $owner = [])
     {
         if (!is_string($snapshotId) || !preg_match('/^[a-f0-9]{32}$/D', $snapshotId)) {
             throw new MlabFactoryApiException('Invalid checkout snapshot identifier.', 422);
@@ -595,6 +619,8 @@ class webserviceapiorderModuleFrontController extends MlabFactoryApiBaseModuleFr
 
         $currency = new Currency((int) $cart->id_currency);
         if ((int) ($snapshot['cart_id'] ?? 0) !== (int) $cart->id
+            || (array_key_exists('customer_id', $snapshot) && (int) $snapshot['customer_id'] !== (int) ($owner['id_customer'] ?? 0))
+            || (array_key_exists('guest_id', $snapshot) && (int) $snapshot['guest_id'] !== (int) ($owner['id_guest'] ?? 0))
             || (int) ($snapshot['carrier_id'] ?? 0) !== (int) $carrierId
             || strtoupper((string) ($snapshot['currency'] ?? '')) !== strtoupper((string) $currency->iso_code)
             || (int) ($snapshot['totals']['grand_total_cents'] ?? -1) !== $this->minorAmount($amountPaid)) {

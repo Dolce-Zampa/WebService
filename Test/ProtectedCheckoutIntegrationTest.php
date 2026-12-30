@@ -19,6 +19,7 @@ use PS\Webservice\Service\Payments\CheckoutSnapshotService;
 use PS\Webservice\Service\Payments\PaymentGatewayInterface;
 use PS\Webservice\Service\GiftCard\GiftCardClient;
 use PS\Webservice\Service\GiftCard\GiftCardCheckoutRateLimiter;
+use PS\Webservice\Service\Necklace\NecklacePreviewAccess;
 use PS\Webservice\Service\PS\Order;
 use PS\Webservice\Service\PurchaseProtection\CartPaymentGuard;
 use Psr\Http\Message\ResponseInterface;
@@ -58,6 +59,11 @@ final class ProtectedCheckoutIntegrationTest extends TestCase
         $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         $db->setAsGlobal();
         $db->bootEloquent();
+        $key = str_repeat('a', 64);
+        $db->getConnection()->statement('CREATE TABLE cart (id_cart INT, id_guest INT, id_customer INT)');
+        $db->getConnection()->statement('CREATE TABLE webserviceapi_necklace_guest_owner (id_cart INT, token_hash TEXT)');
+        $db->table('cart')->insert(['id_cart' => 42, 'id_guest' => 8, 'id_customer' => 0]);
+        $db->table('webserviceapi_necklace_guest_owner')->insert(['id_cart' => 42, 'token_hash' => hash('sha256', $key)]);
         $db->schema()->create('manufacturer_details', function ($table): void {
             $table->integer('id_manufacturer')->primary(); $table->string('commission');
         });
@@ -116,6 +122,7 @@ final class ProtectedCheckoutIntegrationTest extends TestCase
             $body['gift_card_expected'] = ['total_cents' => 9090, 'applied_cents' => $giftCents];
         }
         $request->method('getParsedBody')->willReturn($body);
+        $request->method('getHeaderLine')->with('X-Necklace-Preview-Key')->willReturn($key);
         $reservation = ['success' => true, 'data' => ['reservation' => ['id' => str_repeat('a', 32),
             'card_id' => str_repeat('b', 32), 'cart_id' => 42, 'customer_id' => null,
             'amount_cents' => $giftCents, 'status' => 'held', 'expires_at' => '2099-01-01T00:00:00Z'],
@@ -124,7 +131,7 @@ final class ProtectedCheckoutIntegrationTest extends TestCase
         $giftClient = new GiftCardClient($http, 'https://shop.example/index.php?fc=module&module=mlabgiftcard&controller=api', 'gc_api_' . str_repeat('a', 64));
         $controller = new OrderController($order, $payments, null, new CheckoutSnapshotService($db), fn () => $giftClient, fn () => null,
             new GiftCardCheckoutRateLimiter(), null,
-            new CartPaymentGuard($db, $payments));
+            new CartPaymentGuard($db, $payments), new NecklacePreviewAccess($db->getConnection()));
         $preview = $controller->previewPurchaseProtection($request, $this->createMock(ResponseInterface::class), []);
         self::assertSame(200, $preview->getStatusCode());
         self::assertSame($moduleAvailable && !$pendingMutation, json_decode((string) $preview->getBody(), true)['data']['checkout_available']);

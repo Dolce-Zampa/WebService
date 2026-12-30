@@ -186,15 +186,19 @@ class Order extends Cart implements PrestashopServiceInterface
             $response = $this->httpService->invoke('POST', $orderData);
 
             $dataResponse = $response->toArray();
-            if ($response->failed() || $dataResponse['success'] === false) {
+            $order = $dataResponse['data']['order'] ?? null;
+            if ($response->failed() || ($dataResponse['success'] ?? false) !== true || !is_array($order)) {
                 throw new \RuntimeException('Order confirmation failed.');
+            }
+            if ($confirmSession->id_customer !== null && (int) ($order['id_customer'] ?? 0) !== (int) $confirmSession->id_customer) {
+                throw new \RuntimeException('Confirmed order has a different customer.');
             }
 
             Log::debug('Order confirmation completed', ['status' => $response->getHttpCode()]);
 
             // setup reference in storage for later retrieval in getOrderByCartId
             JsonDataStorage::carts()->insert(
-                new CartStorage($dataResponse['data']['order'])
+                new CartStorage($order)
             );
 
         } catch (\Exception $e) {

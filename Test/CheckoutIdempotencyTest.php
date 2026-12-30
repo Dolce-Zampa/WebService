@@ -1,15 +1,23 @@
 <?php
 declare(strict_types=1);
 
+use Illuminate\Cache\RedisStore;
+use Illuminate\Cache\Repository as CacheRepository;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Database\Capsule\Manager;
 use Illuminate\Support\Facades\Facade;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use PS\Webservice\Domain\Entities\CartEntity;
 use PS\Webservice\Domain\Entities\CustomerEntity;
 use PS\Webservice\Domain\Object\OrderSession;
 use PS\Webservice\Http\Controller\OrderController;
+use PS\Webservice\Repositories\PrestashopRepository;
+use PS\Webservice\Service\Payments\CheckoutSnapshotService;
 use PS\Webservice\Service\Payments\PaymentGatewayInterface;
 use PS\Webservice\Service\Payments\PaymentService;
 use PS\Webservice\Service\PS\Order;
+use PS\Webservice\Service\PurchaseProtection\CartPaymentGuard;
 use PS\Webservice\Traits\UseCache;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -30,10 +38,22 @@ final class CheckoutIdempotencyTest extends TestCase
     /** @var array<string, mixed> */
     private array $cache = [];
 
+    /** @var array<string, array{env: array{0: bool, 1: mixed}, server: array{0: bool, 1: mixed}}> */
+    private array $originalEnv = [];
+
     protected function setUp(): void
     {
         parent::setUp();
-        $repository = $this->createMock(\Illuminate\Cache\Repository::class);
+        foreach (['PURCHASE_PROTECTION_CHECKOUT_ENABLED', 'PURCHASE_PROTECTION_PRODUCT_ID', 'APP_DISABLE_CACHE'] as $key) {
+            $this->originalEnv[$key] = [
+                'env' => [array_key_exists($key, $_ENV), $_ENV[$key] ?? null],
+                'server' => [array_key_exists($key, $_SERVER), $_SERVER[$key] ?? null],
+            ];
+        }
+        $_ENV['PURCHASE_PROTECTION_CHECKOUT_ENABLED'] = $_SERVER['PURCHASE_PROTECTION_CHECKOUT_ENABLED'] = 'false';
+        $_ENV['PURCHASE_PROTECTION_PRODUCT_ID'] = $_SERVER['PURCHASE_PROTECTION_PRODUCT_ID'] = '';
+        $_ENV['APP_DISABLE_CACHE'] = $_SERVER['APP_DISABLE_CACHE'] = 'false';
+        $repository = $this->createMock(CacheRepository::class);
         $taggedCache = $this->createMock(\Illuminate\Cache\TaggedCache::class);
         $repository->method('tags')->willReturn($taggedCache);
         $taggedCache->method('tags')->willReturn($taggedCache);
@@ -50,6 +70,21 @@ final class CheckoutIdempotencyTest extends TestCase
         ]);
     }
 
+    protected function tearDown(): void
+    {
+        foreach ($this->originalEnv as $key => $sources) {
+            foreach (['env', 'server'] as $source) {
+                [$existed, $value] = $sources[$source];
+                if ($source === 'env') {
+                    if ($existed) $_ENV[$key] = $value; else unset($_ENV[$key]);
+                } else {
+                    if ($existed) $_SERVER[$key] = $value; else unset($_SERVER[$key]);
+                }
+            }
+        }
+        parent::tearDown();
+    }
+
     public function test_reuses_an_open_session_and_replaces_an_expired_attempt(): void
     {
         $orderService = $this->orderService();
@@ -60,7 +95,7 @@ final class CheckoutIdempotencyTest extends TestCase
                 $sessions[] = $session;
                 return 'https://checkout.example.test/session-' . count($sessions);
             });
-        $controller = new OrderController($orderService, $gateway);
+        $controller = new OrderController($orderService, $gateway, $this->customers());
 
         $first = $controller->createOrder($this->request(), $this->createMock(ResponseInterface::class), []);
         $retry = $controller->createOrder($this->request(), $this->createMock(ResponseInterface::class), []);
@@ -74,6 +109,8 @@ final class CheckoutIdempotencyTest extends TestCase
         self::assertCount(1, $sessions);
 
         $firstPayload = $sessions[0]->toArray();
+        self::assertSame('5', (string) $firstPayload['metadata']['id_customer']);
+        self::assertEmpty($firstPayload['metadata']['id_guest']);
         self::assertMatchesRegularExpression(
             '/^dz_checkout_v1_[a-f0-9]{64}_[1-9][0-9]*$/',
             $firstPayload['metadata']['checkout_attempt_key']
@@ -159,6 +196,7 @@ final class CheckoutIdempotencyTest extends TestCase
             ->getMock();
         $cart = CartEntity::create([
             'id' => 10,
+            'id_customer' => 5,
             'id_carrier' => 2,
             'products' => [[
                 'id_product' => 7,
@@ -180,6 +218,7 @@ final class CheckoutIdempotencyTest extends TestCase
     private function request(): ServerRequestInterface
     {
         $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getAttribute')->with('user_id')->willReturn('buyer');
         $request->method('getParsedBody')->willReturn([
             'id' => 1,
             'id_cart' => 10,
@@ -205,5 +244,74 @@ final class CheckoutIdempotencyTest extends TestCase
         ]);
 
         return $request;
+    }
+
+    public static function protectionModes(): array
+    {
+        return ['protection disabled' => [false], 'protection enabled' => [true]];
+    }
+
+    #[DataProvider('protectionModes')]
+    public function testAuthenticatedBuyerCannotCreateAGuestPayment(bool $protectionEnabled): void
+    {
+        $gateway = $this->createMock(PaymentGatewayInterface::class);
+        $gateway->expects(self::never())->method('createPaymentSession');
+        $orders = $this->createMock(Order::class);
+        $orders->expects(self::never())->method('getCartFromId');
+        $services = $protectionEnabled ? $this->enableProtectionBackend($gateway) : [null, null];
+        $request = (new \GuzzleHttp\Psr7\ServerRequest('POST', '/api/order'))
+            ->withAttribute('user_id', 'buyer')
+            ->withParsedBody(['id_cart' => 10, 'id_guest' => 16, 'is_guest' => true]);
+        $response = (new OrderController(
+            $orders, $gateway, $this->customers(), $services[1], null, null, null, null, $services[0]
+        ))->createOrder($request, new \GuzzleHttp\Psr7\Response(), []);
+        self::assertSame(403, $response->getStatusCode());
+    }
+
+    public function testGuestWithoutOwnershipProofIsRejectedWhenProtectionIsEnabled(): void
+    {
+        $gateway = $this->createMock(PaymentGatewayInterface::class);
+        $gateway->expects(self::never())->method('createPaymentSession');
+        $orders = $this->createMock(Order::class);
+        $orders->expects(self::never())->method('getCartFromId');
+        [$guard, $snapshots] = $this->enableProtectionBackend($gateway);
+        $request = (new \GuzzleHttp\Psr7\ServerRequest('POST', '/api/order'))
+            ->withParsedBody(['id_cart' => 10, 'id_guest' => 16, 'is_guest' => true]);
+        $response = (new OrderController(
+            $orders, $gateway, $this->customers(), $snapshots, null, null, null, null, $guard
+        ))->createOrder($request, new \GuzzleHttp\Psr7\Response(), []);
+
+        self::assertSame(403, $response->getStatusCode());
+    }
+
+    /** @return array{0: CartPaymentGuard, 1: CheckoutSnapshotService} */
+    private function enableProtectionBackend(PaymentGatewayInterface $gateway): array
+    {
+        $_ENV['PURCHASE_PROTECTION_CHECKOUT_ENABLED'] = $_SERVER['PURCHASE_PROTECTION_CHECKOUT_ENABLED'] = 'true';
+        $_ENV['PURCHASE_PROTECTION_PRODUCT_ID'] = $_SERVER['PURCHASE_PROTECTION_PRODUCT_ID'] = '99';
+        $lock = $this->createMock(Lock::class);
+        $lock->expects(self::once())->method('get')->willReturn(true);
+        $lock->expects(self::once())->method('release')->willReturn(true);
+        $store = $this->createMock(RedisStore::class);
+        $store->expects(self::once())->method('lock')->with('purchase-protection-cart:10', 0)->willReturn($lock);
+        $cache = $this->createMock(CacheRepository::class);
+        $cache->method('getStore')->willReturn($store);
+        Facade::clearResolvedInstances();
+        Facade::setFacadeApplication([
+            'cache' => $cache,
+            'log' => $this->createMock(\Psr\Log\LoggerInterface::class),
+        ]);
+        $db = new Manager();
+        $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $db->setAsGlobal();
+
+        return [new CartPaymentGuard($db, $gateway), new CheckoutSnapshotService($db)];
+    }
+
+    private function customers(): PrestashopRepository
+    {
+        $customers = $this->createMock(PrestashopRepository::class);
+        $customers->method('findUserIdFromSub')->with('buyer')->willReturn(5);
+        return $customers;
     }
 }
